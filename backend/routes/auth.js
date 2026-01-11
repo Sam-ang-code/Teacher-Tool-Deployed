@@ -1,0 +1,41 @@
+import express from "express";
+import bcrypt from "bcrypt";
+import jwt from "jsonwebtoken";
+import Teacher from "../models/Teacher.js";
+
+const router = express.Router();
+
+router.post("/signup", async (req, res) => {
+  try {
+    const { email, password, name } = req.body;
+    const existing = await Teacher.findOne({ email });
+    if (existing) return res.status(400).json({ error: "Email already used" });
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    const teacher = await Teacher.create({ email, passwordHash, name });
+
+    res.json({ id: teacher._id });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Signup failed" });
+  }
+});
+
+router.post("/login", async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    const teacher = await Teacher.findOne({ email });
+    if (!teacher) return res.status(401).json({ error: "Invalid credentials" });
+
+    const ok = await bcrypt.compare(password, teacher.passwordHash);
+    if (!ok) return res.status(401).json({ error: "Invalid credentials" });
+
+    const token = jwt.sign({ id: teacher._id }, process.env.JWT_SECRET, { expiresIn: "7d" });
+    res.json({ token, name: teacher.name });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Login failed" });
+  }
+});
+
+export default router;
