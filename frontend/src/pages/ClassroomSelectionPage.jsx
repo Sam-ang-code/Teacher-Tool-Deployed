@@ -3,14 +3,190 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useClassroom } from "../context/ClassroomContext";
 
+// Google Classroom-ish Palette
+const CLASS_COLORS = [
+    "#1e8e3e", // Green
+    "#f9ab00", // Yellow/Orange
+    "#d93025", // Red
+    "#1967d2", // Blue
+    "#e37400", // Orange
+    "#673ab7", // Deep Purple
+    "#3f51b5", // Indigo
+    "#0097a7", // Cyan
+];
+
+const styles = {
+    container: {
+        minHeight: "100vh",
+        background: "#fff",
+        display: "flex",
+        flexDirection: "column",
+        fontFamily: "'Roboto', 'Segoe UI', sans-serif",
+    },
+    topBar: {
+        height: 64,
+        borderBottom: "1px solid #e0e0e0",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        padding: "0 24px",
+        background: "#fff",
+    },
+    logoRow: { display: "flex", alignItems: "center", gap: 8 },
+    logoText: { fontSize: 22, color: "#5f6368", fontWeight: 500, margin: 0 },
+    hamburger: { fontSize: 24, color: "#5f6368", cursor: "pointer", marginRight: 16 },
+
+    iconBtn: {
+        background: "transparent",
+        border: "none",
+        cursor: "pointer",
+        padding: 8,
+        borderRadius: "50%",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    plusIcon: { fontSize: 24, color: "#5f6368" },
+
+    content: {
+        padding: 24,
+        flex: 1,
+        background: "#fff",
+    },
+    grid: {
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))",
+        gap: 24,
+    },
+    card: {
+        border: "1px solid #dadce0",
+        borderRadius: 8,
+        overflow: "hidden",
+        display: "flex",
+        flexDirection: "column",
+        cursor: "pointer",
+        transition: "box-shadow 0.2s",
+        minHeight: 280,
+        background: "#fff",
+        textAlign: "left", // ensure text alignment
+    },
+    cardBanner: (idx) => ({
+        height: 100,
+        background: CLASS_COLORS[idx % CLASS_COLORS.length],
+        padding: "16px 20px",
+        color: "#fff",
+        position: "relative",
+    }),
+    cardTitle: {
+        fontSize: 22,
+        fontWeight: 400,
+        margin: 0,
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+        whiteSpace: "nowrap",
+    },
+    cardSection: {
+        fontSize: 14,
+        marginTop: 4,
+        opacity: 0.9,
+    },
+    cardBody: {
+        padding: 16,
+        flex: 1,
+        position: "relative",
+    },
+    teacherName: {
+        fontSize: 12,
+        color: "#5f6368",
+        marginBottom: 8,
+    },
+    cardFooter: {
+        padding: "8px 16px 16px",
+        borderTop: "1px solid #dadce0",
+        display: "flex",
+        justifyContent: "flex-end",
+        alignItems: "center",
+        minHeight: 50,
+    },
+    openIcon: {
+        fontSize: 20,
+        color: "#5f6368",
+    },
+
+    // Empty State
+    emptyState: {
+        textAlign: "center",
+        marginTop: 80,
+        color: "#5f6368",
+    },
+
+    // Modal
+    modalOverlay: {
+        position: "fixed",
+        inset: 0,
+        background: "rgba(0,0,0,0.5)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        zIndex: 999,
+    },
+    modal: {
+        background: "#fff",
+        borderRadius: 8,
+        width: 400,
+        maxWidth: "90%",
+        padding: 24,
+        boxShadow: "0 4px 10px rgba(0,0,0,0.2)",
+    },
+    modalTitle: { margin: "0 0 16px", fontSize: 18, color: "#202124" },
+    input: {
+        width: "100%",
+        padding: "12px 14px",
+        borderRadius: 4,
+        border: "1px solid #dadce0",
+        fontSize: 16,
+        marginBottom: 24,
+        boxSizing: "border-box", // Critical for width: 100%
+    },
+    modalActions: { display: "flex", justifyContent: "flex-end", gap: 16 },
+    textBtn: {
+        background: "none",
+        border: "none",
+        color: "#5f6368",
+        fontWeight: 500,
+        cursor: "pointer",
+        padding: "8px 12px",
+        borderRadius: 4,
+    },
+    primaryBtn: {
+        background: "none",
+        border: "none",
+        color: "#1a73e8",
+        fontWeight: 500,
+        cursor: "pointer",
+        padding: "8px 12px",
+        borderRadius: 4,
+    },
+
+    // Loading
+    loading: {
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        height: "100vh",
+        color: "#5f6368",
+    },
+};
+
 function ClassroomSelectionPage({ onLogout }) {
     const [classrooms, setClassrooms] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [error, setError] = useState(null);
-
-    // New classroom form state
+    const [showCreate, setShowCreate] = useState(false);
     const [newClassName, setNewClassName] = useState("");
     const [creating, setCreating] = useState(false);
+
+    // For visual variety, we can assign a random color index to each classroom based on its ID
+    // but a simple modulo in map is easier and deterministic.
 
     const navigate = useNavigate();
     const { setClassroom } = useClassroom();
@@ -26,7 +202,6 @@ function ClassroomSelectionPage({ onLogout }) {
             setClassrooms(res.data);
         } catch (err) {
             console.error(err);
-            setError("Failed to load classrooms");
         } finally {
             setLoading(false);
         }
@@ -37,7 +212,7 @@ function ClassroomSelectionPage({ onLogout }) {
         navigate("/dashboard");
     };
 
-    const handleCreateClassroom = async (e) => {
+    const handleCreate = async (e) => {
         e.preventDefault();
         if (!newClassName.trim()) return;
 
@@ -45,105 +220,130 @@ function ClassroomSelectionPage({ onLogout }) {
             setCreating(true);
             const res = await api.createClassroom({ name: newClassName });
             // success
-            setClassrooms([res.data, ...classrooms]);
+            setClassrooms([res.data, ...classrooms]); // Add to top
             setNewClassName("");
-            // optionally auto-select
-            // handleSelectClassroom(res.data);
+            setShowCreate(false);
         } catch (err) {
-            console.error(err);
-            alert(err.response?.data?.error || "Failed to create classroom");
+            alert("Failed to create class: " + (err.response?.data?.error || err.message));
         } finally {
             setCreating(false);
         }
     };
 
     if (loading) {
-        return (
-            <div className="min-h-screen flex items-center justify-center bg-gray-50">
-                <p className="text-gray-500">Loading classrooms...</p>
-            </div>
-        );
+        return <div style={styles.loading}>Loading...</div>;
     }
 
     return (
-        <div className="min-h-screen bg-gray-50 flex flex-col items-center py-12 px-4 sm:px-6 lg:px-8">
-            <div className="max-w-md w-full space-y-8">
-                <div>
-                    <h2 className="mt-6 text-center text-3xl font-extrabold text-gray-900">
-                        Select a Classroom
-                    </h2>
-                    <p className="mt-2 text-center text-sm text-gray-600">
-                        Choose a classroom to manage or create a new one.
-                    </p>
+        <div style={styles.container}>
+            {/* Top Bar */}
+            <header style={styles.topBar}>
+                <div style={styles.logoRow}>
+                    <div style={styles.hamburger} title="Menu">
+                        &#9776;
+                    </div>
+                    {/* Simple logo text */}
+                    <h1 style={styles.logoText}>Momo Classroom</h1>
                 </div>
 
-                {error && (
-                    <div className="bg-red-50 text-red-700 p-3 rounded text-sm text-center">
-                        {error}
+                <div style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
+                    <button
+                        style={styles.iconBtn}
+                        onClick={() => setShowCreate(true)}
+                        title="Create class"
+                    >
+                        <span style={styles.plusIcon}>+</span>
+                    </button>
+                    <button
+                        onClick={onLogout}
+                        style={{ ...styles.textBtn, fontSize: 14 }}
+                    >
+                        Logout
+                    </button>
+                    {/* Profile Circle Placeholder */}
+                    <div style={{ width: 32, height: 32, borderRadius: '50%', background: '#ff5722', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontWeight: 'bold' }}>
+                        T
+                    </div>
+                </div>
+            </header>
+
+            {/* Main Content */}
+            <main style={styles.content}>
+                {classrooms.length === 0 ? (
+                    <div style={styles.emptyState}>
+                        <h2>No classes yet</h2>
+                        <p>Click the <strong>+</strong> button at the top right to create your first class.</p>
+                    </div>
+                ) : (
+                    <div style={styles.grid}>
+                        {classrooms.map((cls, idx) => (
+                            <div
+                                key={cls._id}
+                                style={styles.card}
+                                onClick={() => handleSelectClassroom(cls)}
+                                onMouseEnter={(e) => { e.currentTarget.style.boxShadow = "0 2px 8px rgba(0,0,0,0.2)"; }}
+                                onMouseLeave={(e) => { e.currentTarget.style.boxShadow = "none"; }}
+                            >
+                                <div style={styles.cardBanner(idx)}>
+                                    <div style={{ position: 'absolute', top: 12, right: 12, color: '#fff', cursor: 'default' }}>
+                                        &#8942; {/* Vertical Ellipsis */}
+                                    </div>
+                                    <h2 style={styles.cardTitle}>{cls.name}</h2>
+                                    <div style={styles.cardSection}>Section 1</div>
+                                </div>
+
+                                <div style={styles.cardBody}>
+                                    {/* Since we don't have teacher name in classroom object, we assume "Me" or blank */}
+                                    <div style={styles.teacherName}>Created {new Date(cls.createdAt).toLocaleDateString()}</div>
+                                </div>
+
+                                <div style={styles.cardFooter}>
+                                    {/* Folder icon placeholder */}
+                                    <div style={{ padding: 8, borderRadius: '50%', cursor: 'pointer', color: '#5f6368' }} title="Open gradebook">
+                                        &#128193;
+                                    </div>
+                                </div>
+                            </div>
+                        ))}
                     </div>
                 )}
+            </main>
 
-                <div className="bg-white py-8 px-4 shadow sm:rounded-lg sm:px-10">
-                    <form onSubmit={handleCreateClassroom} className="mb-8">
-                        <label
-                            htmlFor="new-class"
-                            className="block text-sm font-medium text-gray-700 mb-1"
-                        >
-                            Create New Classroom
-                        </label>
-                        <div className="flex gap-2">
+            {/* Create Modal */}
+            {showCreate && (
+                <div style={styles.modalOverlay}>
+                    <div style={styles.modal}>
+                        <h3 style={styles.modalTitle}>Create class</h3>
+                        <form onSubmit={handleCreate}>
                             <input
-                                id="new-class"
-                                type="text"
-                                required
-                                className="appearance-none block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
-                                placeholder="e.g. Year 10 Math"
+                                autoFocus
+                                style={styles.input}
+                                placeholder="Class name (required)"
                                 value={newClassName}
                                 onChange={(e) => setNewClassName(e.target.value)}
                             />
-                            <button
-                                type="submit"
-                                disabled={creating}
-                                className="inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500"
-                            >
-                                {creating ? "..." : "Add"}
-                            </button>
-                        </div>
-                    </form>
+                            {/* Could add section, subject, room inputs here if model supported it */}
 
-                    <div className="space-y-3">
-                        {classrooms.length === 0 ? (
-                            <p className="text-center text-gray-500 italic">
-                                No classrooms found. Create one above!
-                            </p>
-                        ) : (
-                            classrooms.map((cls) => (
+                            <div style={styles.modalActions}>
                                 <button
-                                    key={cls._id}
-                                    onClick={() => handleSelectClassroom(cls)}
-                                    className="w-full flex justify-between items-center p-4 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors text-left"
+                                    type="button"
+                                    style={styles.textBtn}
+                                    onClick={() => setShowCreate(false)}
                                 >
-                                    <span className="font-medium text-indigo-600 truncate">
-                                        {cls.name}
-                                    </span>
-                                    <span className="text-xs text-gray-400">
-                                        Created {new Date(cls.createdAt).toLocaleDateString()}
-                                    </span>
+                                    Cancel
                                 </button>
-                            ))
-                        )}
-                    </div>
-
-                    <div className="mt-6 border-t pt-4">
-                        <button
-                            onClick={onLogout}
-                            className="w-full text-center text-sm text-gray-500 hover:text-gray-700 underline"
-                        >
-                            Logout
-                        </button>
+                                <button
+                                    type="submit"
+                                    style={styles.primaryBtn}
+                                    disabled={!newClassName.trim() || creating}
+                                >
+                                    {creating ? "Creating..." : "Create"}
+                                </button>
+                            </div>
+                        </form>
                     </div>
                 </div>
-            </div>
+            )}
         </div>
     );
 }
