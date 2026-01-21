@@ -3,82 +3,79 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api from "../api.js";
 import { useClassroom } from "../context/ClassroomContext";
+import { theme, btnStyle } from "../theme";
 
 const styles = {
-  headerRow: { display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 },
-  h1: { margin: 0, fontSize: 20, fontWeight: 900, color: "#111827" },
-  sub: { margin: "6px 0 0", color: "#6b7280", lineHeight: 1.4, fontSize: 13 },
-  btn: {
-    padding: "10px 12px",
-    borderRadius: 12,
-    border: "1px solid #e5e7eb",
-    background: "#111827",
-    color: "#ffffff",
-    fontWeight: 800,
-    cursor: "pointer",
-  },
-  btnGhost: {
-    padding: "10px 12px",
-    borderRadius: 12,
-    border: "1px solid #e5e7eb",
-    background: "#ffffff",
-    color: "#111827",
-    fontWeight: 800,
-    cursor: "pointer",
-  },
+  headerRow: { display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, marginBottom: 24 },
+  h1: { margin: 0, fontSize: 24, fontWeight: 700, color: theme.colors.text, fontFamily: theme.fonts.heading },
+  sub: { margin: "6px 0 0", color: theme.colors.textSecondary, lineHeight: 1.4, fontSize: 13 },
+
   panel: {
-    marginTop: 14,
-    border: "1px solid #e6e8ef",
-    borderRadius: 18,
-    padding: 14,
-    background: "#fbfcff",
+    marginTop: 20,
+    border: `1px solid ${theme.colors.border}`,
+    borderRadius: 12,
+    padding: 20,
+    background: theme.colors.surface,
+    boxShadow: theme.shadows.card,
   },
-  tabsRow: { display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 },
+  tabsRow: { display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 },
   tab: (active) => ({
-    padding: "8px 10px",
-    borderRadius: 999,
-    border: "1px solid " + (active ? "#c7d2fe" : "#e5e7eb"),
-    background: active ? "#eef2ff" : "#ffffff",
-    fontWeight: 800,
+    padding: "8px 16px",
+    borderRadius: 20,
+    border: active ? `1px solid ${theme.colors.primary}` : `1px solid ${theme.colors.border}`,
+    background: active ? theme.colors.primary + "15" : "transparent",
+    color: active ? theme.colors.primary : theme.colors.textSecondary,
+    fontWeight: 600,
     cursor: "pointer",
-    fontSize: 12,
+    fontSize: 13,
+    transition: "all 0.2s",
   }),
   input: {
     width: "100%",
     padding: "10px 12px",
-    borderRadius: 12,
-    border: "1px solid #e5e7eb",
-    outline: "none",
-    background: "#ffffff",
+    borderRadius: 6,
+    border: `1px solid ${theme.colors.border}`,
+    outlineColor: theme.colors.primary,
+    background: "#fff",
   },
   textarea: {
     width: "100%",
     minHeight: 220,
     padding: 12,
-    borderRadius: 14,
-    border: "1px solid #e5e7eb",
-    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
+    borderRadius: 8,
+    border: `1px solid ${theme.colors.border}`,
+    fontFamily: "ui-monospace, monospace",
     fontSize: 12,
-    background: "#ffffff",
+    background: "#fff",
+    outlineColor: theme.colors.primary,
   },
-  row2: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 },
-  hr: { border: "none", borderTop: "1px solid #e6e8ef", margin: "12px 0" },
-  table: { width: "100%", borderCollapse: "separate", borderSpacing: 0 },
-  th: { textAlign: "left", fontSize: 12, color: "#6b7280", padding: "10px 10px", borderBottom: "1px solid #e6e8ef" },
-  td: { padding: "10px 10px", borderBottom: "1px solid #f0f2f7", verticalAlign: "top" },
+  row2: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 },
+  hr: { border: "none", borderTop: `1px solid ${theme.colors.border}`, margin: "20px 0" },
+
+  tableCard: {
+    border: `1px solid ${theme.colors.border}`,
+    borderRadius: 12,
+    overflow: "hidden",
+    background: theme.colors.surface,
+    boxShadow: theme.shadows.card,
+  },
+  table: { width: "100%", borderCollapse: "collapse" },
+  th: { textAlign: "left", fontSize: 12, fontWeight: 700, color: theme.colors.textSecondary, padding: "12px 16px", background: theme.colors.bg, borderBottom: `1px solid ${theme.colors.border}`, textTransform: "uppercase" },
+  td: { padding: "14px 16px", borderBottom: `1px solid ${theme.colors.border}`, verticalAlign: "middle", color: theme.colors.text },
+
   pill: (tone) => ({
     display: "inline-flex",
     alignItems: "center",
-    padding: "3px 8px",
+    padding: "4px 10px",
     borderRadius: 999,
     fontSize: 12,
-    fontWeight: 800,
-    border: "1px solid " + (tone === "ok" ? "#bbf7d0" : tone === "warn" ? "#fde68a" : "#fecaca"),
-    background: tone === "ok" ? "#f0fdf4" : tone === "warn" ? "#fffbeb" : "#fef2f2",
-    color: "#111827",
+    fontWeight: 600,
+    background: tone === "ok" ? theme.colors.success + "20" : tone === "warn" ? theme.colors.secondary + "20" : theme.colors.error + "20",
+    color: tone === "ok" ? theme.colors.success : tone === "warn" ? "#d97706" : theme.colors.error,
   }),
 };
 
+// ... JSON_TEMPLATE and helpers kept same ...
 const JSON_TEMPLATE = {
   title: "Year 9 English – Narrative Writing (Template)",
   subject: "English",
@@ -88,14 +85,13 @@ const JSON_TEMPLATE = {
       prompt: "Write a short narrative (400–600 words) based on the opening line: “The door was already open.”",
       type: "long",
       maxPoints: 20,
-      rubric:
-        "Consider: structure, clarity, vocabulary, grammar, and creativity. Award points for strong narrative voice and coherence.",
+      rubric: "Consider: structure, clarity, vocabulary, grammar, and creativity.",
     },
     {
-      prompt: "Identify two techniques you used (e.g., imagery, dialogue, foreshadowing) and explain their effect.",
+      prompt: "Identify two techniques you used (e.g., imagery, dialogue) and explain their effect.",
       type: "short",
       maxPoints: 10,
-      rubric: "2 techniques + clear explanation of effect (purpose and impact).",
+      rubric: "2 techniques + clear explanation of effect.",
     },
     {
       prompt: "Multiple choice: Which option best describes the narrative point of view used?",
@@ -103,7 +99,7 @@ const JSON_TEMPLATE = {
       maxPoints: 5,
       choices: ["First person", "Second person", "Third person limited", "Third person omniscient"],
       correctChoiceIndex: 0,
-      rubric: "Select the correct point of view based on the writing.",
+      rubric: "Select the correct point of view.",
     },
   ],
 };
@@ -124,7 +120,7 @@ export default function AssessmentsPage() {
   const [loadingList, setLoadingList] = useState(false);
 
   // Create/import panel
-  const [showCreate, setShowCreate] = useState(true);
+  const [showCreate, setShowCreate] = useState(false); // Default hidden to keep UI clean
   const [tab, setTab] = useState("pdf"); // "pdf" | "json"
 
   // JSON import
@@ -250,27 +246,28 @@ export default function AssessmentsPage() {
     <div>
       <div style={styles.headerRow}>
         <div>
-          <h1 style={styles.h1}>Assessments {selectedClassroom ? `(${selectedClassroom.name})` : ""}</h1>
+          <h1 style={styles.h1}>Assessments</h1>
           <p style={styles.sub}>
-            Import an assessment, edit questions, then assign it to students. If you’re just testing, use the JSON template below.
+            Manage and create assessments for <strong>{selectedClassroom?.name || "..."}</strong>.
           </p>
         </div>
 
         <div style={{ display: "flex", gap: 10 }}>
-          <button style={styles.btnGhost} onClick={() => setShowCreate((s) => !s)}>
-            {showCreate ? "Hide create panel" : "Create / import"}
+          <button style={btnStyle("ghost")} onClick={() => setShowCreate((s) => !s)}>
+            {showCreate ? "Cancel" : "+ Create Assessment"}
           </button>
-          <button style={styles.btn} onClick={refreshList} disabled={loadingList}>
-            {loadingList ? "Refreshing…" : "Refresh"}
+          <button style={btnStyle("ghost")} onClick={refreshList} disabled={loadingList}>
+            {loadingList ? "..." : "↻"}
           </button>
         </div>
       </div>
 
-      {showCreate ? (
+      {showCreate && (
         <div style={styles.panel}>
+          <h3 style={{ marginTop: 0, color: theme.colors.text }}>Import Assessment</h3>
           <div style={styles.tabsRow}>
             <button type="button" style={styles.tab(tab === "pdf")} onClick={() => setTab("pdf")}>
-              Import from PDFs
+              Import from PDFs (AI)
             </button>
             <button type="button" style={styles.tab(tab === "json")} onClick={() => setTab("json")}>
               Import from JSON
@@ -281,123 +278,119 @@ export default function AssessmentsPage() {
             <div>
               <div style={styles.row2}>
                 <div>
-                  <label style={{ fontSize: 12, fontWeight: 800 }}>Assessment title</label>
+                  <label style={{ fontSize: 12, fontWeight: 700, marginBottom: 4, display: 'block' }}>Assessment title</label>
                   <input style={styles.input} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g., Year 10 Maths – Algebra Test 1" />
                 </div>
                 <div>
-                  <label style={{ fontSize: 12, fontWeight: 800 }}>Subject</label>
+                  <label style={{ fontSize: 12, fontWeight: 700, marginBottom: 4, display: 'block' }}>Subject</label>
                   <input style={styles.input} value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="e.g., Maths" />
                 </div>
               </div>
 
-              <div style={{ ...styles.row2, marginTop: 10 }}>
+              <div style={{ ...styles.row2, marginTop: 16 }}>
                 <div>
-                  <label style={{ fontSize: 12, fontWeight: 800 }}>Paper PDF</label>
+                  <label style={{ fontSize: 12, fontWeight: 700, marginBottom: 4, display: 'block' }}>Paper PDF</label>
                   <input type="file" accept="application/pdf" style={styles.input} onChange={(e) => setPaperFile(e.target.files?.[0] || null)} />
                 </div>
                 <div>
-                  <label style={{ fontSize: 12, fontWeight: 800 }}>Marking guide PDF</label>
+                  <label style={{ fontSize: 12, fontWeight: 700, marginBottom: 4, display: 'block' }}>Marking guide PDF</label>
                   <input type="file" accept="application/pdf" style={styles.input} onChange={(e) => setMarkingFile(e.target.files?.[0] || null)} />
                 </div>
               </div>
 
-              <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
-                <button style={styles.btn} onClick={uploadPdf} disabled={loading}>
-                  {loading ? "Importing…" : "Import PDFs"}
-                </button>
-                <button style={styles.btnGhost} onClick={() => { setPaperFile(null); setMarkingFile(null); setTitle(""); setSubject(""); setStatus(""); setCreatedAssessment(null); }}>
-                  Clear
+              <div style={{ display: "flex", gap: 10, marginTop: 20 }}>
+                <button style={btnStyle("primary")} onClick={uploadPdf} disabled={loading}>
+                  {loading ? "Importing..." : "Process with AI & Import"}
                 </button>
               </div>
             </div>
           ) : (
             <div>
-              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                <button style={styles.btnGhost} onClick={loadTemplate} disabled={loading}>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+                <button style={btnStyle("ghost")} onClick={loadTemplate} disabled={loading}>
                   Load template
                 </button>
-                <button style={styles.btnGhost} onClick={validateJson} disabled={loading || !jsonText.trim()}>
+                <button style={btnStyle("ghost")} onClick={validateJson} disabled={loading || !jsonText.trim()}>
                   Validate JSON
                 </button>
-                <button style={styles.btn} onClick={uploadJson} disabled={loading || !jsonPreview}>
-                  {loading ? "Uploading…" : "Upload to server"}
+                <button style={btnStyle("primary")} onClick={uploadJson} disabled={loading || !jsonPreview}>
+                  {loading ? "Uploading..." : "Upload Assessment"}
                 </button>
               </div>
 
-              <div style={{ marginTop: 10 }}>
-                <label style={{ fontSize: 12, fontWeight: 800 }}>Assessment JSON</label>
-                <textarea
-                  style={styles.textarea}
-                  value={jsonText}
-                  onChange={(e) => setJsonText(e.target.value)}
-                  placeholder="Paste assessment JSON here…"
-                />
-              </div>
+              <textarea
+                style={styles.textarea}
+                value={jsonText}
+                onChange={(e) => setJsonText(e.target.value)}
+                placeholder="Paste assessment JSON here..."
+              />
 
-              {jsonPreview ? (
-                <div style={{ marginTop: 10, fontSize: 12, color: "#111827" }}>
-                  <span style={styles.pill("ok")}>Valid ✓</span>{" "}
-                  <span style={{ color: "#6b7280" }}>
+              {jsonPreview && (
+                <div style={{ marginTop: 10, fontSize: 12, color: theme.colors.text }}>
+                  <span style={styles.pill("ok")}>Valid JSON</span>{" "}
+                  <span style={{ color: theme.colors.textSecondary }}>
                     {jsonPreview?.title || "Untitled"} • {Array.isArray(jsonPreview?.questions) ? jsonPreview.questions.length : 0} questions
                   </span>
                 </div>
-              ) : null}
+              )}
             </div>
           )}
 
           <hr style={styles.hr} />
 
           <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-            {status ? <span style={styles.pill(status.includes("success") ? "ok" : status.includes("Failed") ? "bad" : "warn")}>{status}</span> : null}
-            {createdAssessment?._id ? (
+            {status && <span style={styles.pill(status.includes("success") ? "ok" : status.includes("Failed") ? "bad" : "warn")}>{status}</span>}
+            {createdAssessment?._id && (
               <button
-                style={styles.btnGhost}
+                style={{ ...btnStyle("ghost"), color: theme.colors.primary }}
                 onClick={() => navigate(`/assessments/${createdAssessment._id}`)}
               >
                 Open imported assessment →
               </button>
-            ) : null}
+            )}
           </div>
         </div>
-      ) : null}
+      )}
 
-      {err ? <p style={{ color: "crimson", marginTop: 12 }}>{err}</p> : null}
+      {err && <p style={{ color: theme.colors.error, marginTop: 12 }}>{err}</p>}
 
-      <div style={{ marginTop: 14 }}>
+      <div style={{ marginTop: 24 }}>
         {listSorted.length === 0 ? (
-          <div style={{ padding: 12, border: "1px dashed #e6e8ef", borderRadius: 16, color: "#6b7280" }}>
-            No assessments yet. Use the create panel above to import one.
+          <div style={{ padding: 40, textAlign: "center", border: `2px dashed ${theme.colors.border}`, borderRadius: 16, color: theme.colors.textSecondary }}>
+            <h3>No assessments yet</h3>
+            <p>Use the <strong>+ Create Assessment</strong> button to import one.</p>
           </div>
         ) : (
-          <table style={styles.table}>
-            <thead>
-              <tr>
-                <th style={styles.th}>Title</th>
-                <th style={styles.th}>Subject</th>
-                <th style={styles.th}>Questions</th>
-                <th style={styles.th}>Updated</th>
-                <th style={{ ...styles.th, textAlign: "right" }}>Open</th>
-              </tr>
-            </thead>
-            <tbody>
-              {listSorted.map((a) => (
-                <tr key={a._id}>
-                  <td style={styles.td}>
-                    <div style={{ fontWeight: 900, color: "#111827" }}>{a.title || "Untitled"}</div>
-                    <div style={{ fontSize: 12, color: "#6b7280" }}>{a.description || ""}</div>
-                  </td>
-                  <td style={styles.td}>{a.subject || "–"}</td>
-                  <td style={styles.td}>{Array.isArray(a.questions) ? a.questions.length : "–"}</td>
-                  <td style={styles.td}>{safeDate(a.updatedAt || a.createdAt || a.date)}</td>
-                  <td style={{ ...styles.td, textAlign: "right" }}>
-                    <Link to={`/assessments/${a._id}`} style={{ fontWeight: 900, color: "#4f46e5", textDecoration: "none" }}>
-                      Open →
-                    </Link>
-                  </td>
+          <div style={styles.tableCard}>
+            <table style={styles.table}>
+              <thead>
+                <tr>
+                  <th style={styles.th}>Title</th>
+                  <th style={styles.th}>Subject</th>
+                  <th style={styles.th}>Questions</th>
+                  <th style={styles.th}>Last Updated</th>
+                  <th style={{ ...styles.th, textAlign: "right" }}>Action</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {listSorted.map((a) => (
+                  <tr key={a._id}>
+                    <td style={styles.td}>
+                      <div style={{ fontWeight: 600, color: theme.colors.text }}>{a.title || "Untitled"}</div>
+                    </td>
+                    <td style={styles.td}>{a.subject || "–"}</td>
+                    <td style={styles.td}>{Array.isArray(a.questions) ? a.questions.length : "–"}</td>
+                    <td style={styles.td}>{safeDate(a.updatedAt || a.createdAt || a.date)}</td>
+                    <td style={{ ...styles.td, textAlign: "right" }}>
+                      <Link to={`/assessments/${a._id}`} style={{ fontWeight: 600, color: theme.colors.primary, textDecoration: "none" }}>
+                        Open
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>

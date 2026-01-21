@@ -2,39 +2,32 @@ import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useClassroom } from "../context/ClassroomContext";
+import { theme } from "../theme";
 
-// Google Classroom-ish Palette
-const CLASS_COLORS = [
-    "#1e8e3e", // Green
-    "#f9ab00", // Yellow/Orange
-    "#d93025", // Red
-    "#1967d2", // Blue
-    "#e37400", // Orange
-    "#673ab7", // Deep Purple
-    "#3f51b5", // Indigo
-    "#0097a7", // Cyan
-];
+// Praxis Palette - Using theme colors plus some vibrant variations for cards if needed, 
+// but let's stick closer to the theme or subtle variations.
+// User wanted yellow, so let's make sure we use it.
 
 const styles = {
     container: {
         minHeight: "100vh",
-        background: "#fff",
+        background: theme.colors.bg,
         display: "flex",
         flexDirection: "column",
-        fontFamily: "'Roboto', 'Segoe UI', sans-serif",
+        fontFamily: theme.fonts.body,
     },
     topBar: {
         height: 64,
-        borderBottom: "1px solid #e0e0e0",
+        borderBottom: `1px solid ${theme.colors.border}`,
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
         padding: "0 24px",
-        background: "#fff",
+        background: theme.colors.surface,
+        boxShadow: "0 1px 4px rgba(0,0,0,0.05)",
     },
-    logoRow: { display: "flex", alignItems: "center", gap: 8 },
-    logoText: { fontSize: 22, color: "#5f6368", fontWeight: 500, margin: 0 },
-    hamburger: { fontSize: 24, color: "#5f6368", cursor: "pointer", marginRight: 16 },
+    logoRow: { display: "flex", alignItems: "center", gap: 12 },
+    logoText: { fontSize: 24, color: theme.colors.primary, fontWeight: 700, margin: 0, fontFamily: theme.fonts.heading },
 
     iconBtn: {
         background: "transparent",
@@ -45,13 +38,17 @@ const styles = {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
+        color: theme.colors.textSecondary,
+        transition: "background 0.2s",
     },
-    plusIcon: { fontSize: 24, color: "#5f6368" },
+    plusIcon: { fontSize: 26, fontWeight: 300, color: theme.colors.primary }, // Purple plus
 
     content: {
-        padding: 24,
+        padding: 32,
         flex: 1,
-        background: "#fff",
+        maxWidth: 1200,
+        width: "100%",
+        margin: "0 auto",
     },
     grid: {
         display: "grid",
@@ -59,65 +56,59 @@ const styles = {
         gap: 24,
     },
     card: {
-        border: "1px solid #dadce0",
-        borderRadius: 8,
+        border: `1px solid ${theme.colors.border}`,
+        borderRadius: 12,
         overflow: "hidden",
         display: "flex",
         flexDirection: "column",
         cursor: "pointer",
-        transition: "box-shadow 0.2s",
-        minHeight: 280,
-        background: "#fff",
-        textAlign: "left", // ensure text alignment
-    },
-    cardBanner: (idx) => ({
-        height: 100,
-        background: CLASS_COLORS[idx % CLASS_COLORS.length],
-        padding: "16px 20px",
-        color: "#fff",
+        transition: "all 0.2s",
+        minHeight: 180,
+        background: theme.colors.surface,
+        textAlign: "left",
         position: "relative",
-    }),
+    },
+    // We'll use a gradient banner with our theme colors
+    cardBanner: {
+        height: 80,
+        background: `linear-gradient(135deg, ${theme.colors.primary} 0%, ${theme.colors.primaryLight} 100%)`,
+        padding: "20px",
+        color: "#fff",
+    },
     cardTitle: {
-        fontSize: 22,
-        fontWeight: 400,
+        fontSize: 20,
+        fontWeight: 600,
         margin: 0,
         overflow: "hidden",
         textOverflow: "ellipsis",
         whiteSpace: "nowrap",
-    },
-    cardSection: {
-        fontSize: 14,
-        marginTop: 4,
-        opacity: 0.9,
+        textShadow: "0 1px 2px rgba(0,0,0,0.1)",
     },
     cardBody: {
-        padding: 16,
+        padding: 20,
         flex: 1,
-        position: "relative",
-    },
-    teacherName: {
-        fontSize: 12,
-        color: "#5f6368",
-        marginBottom: 8,
-    },
-    cardFooter: {
-        padding: "8px 16px 16px",
-        borderTop: "1px solid #dadce0",
         display: "flex",
-        justifyContent: "flex-end",
-        alignItems: "center",
-        minHeight: 50,
+        flexDirection: "column",
+        justifyContent: "space-between",
     },
-    openIcon: {
-        fontSize: 20,
-        color: "#5f6368",
+    dateInfo: {
+        fontSize: 12,
+        color: theme.colors.textSecondary,
+    },
+    cardAction: {
+        alignSelf: "flex-end",
+        color: theme.colors.secondary, // Yellow text
+        fontWeight: 700,
+        fontSize: 13,
+        textTransform: "uppercase",
+        letterSpacing: "0.5px",
     },
 
     // Empty State
     emptyState: {
         textAlign: "center",
         marginTop: 80,
-        color: "#5f6368",
+        color: theme.colors.textSecondary,
     },
 
     // Modal
@@ -131,50 +122,53 @@ const styles = {
         zIndex: 999,
     },
     modal: {
-        background: "#fff",
-        borderRadius: 8,
+        background: theme.colors.surface,
+        borderRadius: 12,
         width: 400,
         maxWidth: "90%",
         padding: 24,
-        boxShadow: "0 4px 10px rgba(0,0,0,0.2)",
+        boxShadow: "0 10px 30px rgba(0,0,0,0.2)",
     },
-    modalTitle: { margin: "0 0 16px", fontSize: 18, color: "#202124" },
+    modalTitle: { margin: "0 0 20px", fontSize: 20, color: theme.colors.text, fontWeight: 600 },
     input: {
         width: "100%",
         padding: "12px 14px",
-        borderRadius: 4,
-        border: "1px solid #dadce0",
+        borderRadius: 6,
+        border: `1px solid ${theme.colors.border}`,
         fontSize: 16,
         marginBottom: 24,
-        boxSizing: "border-box", // Critical for width: 100%
+        boxSizing: "border-box",
+        outlineColor: theme.colors.primary,
     },
-    modalActions: { display: "flex", justifyContent: "flex-end", gap: 16 },
+    modalActions: { display: "flex", justifyContent: "flex-end", gap: 12 },
     textBtn: {
         background: "none",
         border: "none",
-        color: "#5f6368",
-        fontWeight: 500,
+        color: theme.colors.textSecondary,
+        fontWeight: 600,
         cursor: "pointer",
-        padding: "8px 12px",
+        padding: "8px 16px",
         borderRadius: 4,
     },
+    // YELLOW BUTTON (Secondary)
     primaryBtn: {
-        background: "none",
+        background: theme.colors.secondary, // YELLOW
         border: "none",
-        color: "#1a73e8",
-        fontWeight: 500,
+        color: "#000", // Black text on yellow for contrast
+        fontWeight: 700,
         cursor: "pointer",
-        padding: "8px 12px",
-        borderRadius: 4,
+        padding: "10px 24px",
+        borderRadius: 8,
+        fontSize: 14,
     },
 
-    // Loading
     loading: {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
         height: "100vh",
-        color: "#5f6368",
+        color: theme.colors.textSecondary,
+        fontFamily: theme.fonts.body,
     },
 };
 
@@ -184,9 +178,6 @@ function ClassroomSelectionPage({ onLogout }) {
     const [showCreate, setShowCreate] = useState(false);
     const [newClassName, setNewClassName] = useState("");
     const [creating, setCreating] = useState(false);
-
-    // For visual variety, we can assign a random color index to each classroom based on its ID
-    // but a simple modulo in map is easier and deterministic.
 
     const navigate = useNavigate();
     const { setClassroom } = useClassroom();
@@ -231,7 +222,7 @@ function ClassroomSelectionPage({ onLogout }) {
     };
 
     if (loading) {
-        return <div style={styles.loading}>Loading...</div>;
+        return <div style={styles.loading}>Loading classrooms...</div>;
     }
 
     return (
@@ -239,20 +230,17 @@ function ClassroomSelectionPage({ onLogout }) {
             {/* Top Bar */}
             <header style={styles.topBar}>
                 <div style={styles.logoRow}>
-                    <div style={styles.hamburger} title="Menu">
-                        &#9776;
-                    </div>
-                    {/* Simple logo text */}
-                    <h1 style={styles.logoText}>Momo Classroom</h1>
+                    {/* REMOVED HAMBURGER MENU */}
+                    <h1 style={styles.logoText}>Praxis</h1>
                 </div>
 
                 <div style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
                     <button
-                        style={styles.iconBtn}
+                        style={styles.primaryBtn} // Yellow button
                         onClick={() => setShowCreate(true)}
                         title="Create class"
                     >
-                        <span style={styles.plusIcon}>+</span>
+                        + Create Class
                     </button>
                     <button
                         onClick={onLogout}
@@ -260,10 +248,6 @@ function ClassroomSelectionPage({ onLogout }) {
                     >
                         Logout
                     </button>
-                    {/* Profile Circle Placeholder */}
-                    <div style={{ width: 32, height: 32, borderRadius: '50%', background: '#ff5722', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontWeight: 'bold' }}>
-                        T
-                    </div>
                 </div>
             </header>
 
@@ -271,8 +255,8 @@ function ClassroomSelectionPage({ onLogout }) {
             <main style={styles.content}>
                 {classrooms.length === 0 ? (
                     <div style={styles.emptyState}>
-                        <h2>No classes yet</h2>
-                        <p>Click the <strong>+</strong> button at the top right to create your first class.</p>
+                        <h2 style={{ fontWeight: 400, marginBottom: 16 }}>Welcome to Praxis</h2>
+                        <p>You don't have any classes yet.</p>
                     </div>
                 ) : (
                     <div style={styles.grid}>
@@ -281,28 +265,29 @@ function ClassroomSelectionPage({ onLogout }) {
                                 key={cls._id}
                                 style={styles.card}
                                 onClick={() => handleSelectClassroom(cls)}
-                                onMouseEnter={(e) => { e.currentTarget.style.boxShadow = "0 2px 8px rgba(0,0,0,0.2)"; }}
-                                onMouseLeave={(e) => { e.currentTarget.style.boxShadow = "none"; }}
+                                onMouseEnter={(e) => {
+                                    e.currentTarget.style.transform = "translateY(-4px)";
+                                    e.currentTarget.style.boxShadow = theme.shadows.cardHover;
+                                    // Add yellow border on hover
+                                    e.currentTarget.style.borderColor = theme.colors.secondary;
+                                }}
+                                onMouseLeave={(e) => {
+                                    e.currentTarget.style.transform = "none";
+                                    e.currentTarget.style.boxShadow = "none";
+                                    e.currentTarget.style.borderColor = theme.colors.border;
+                                }}
                             >
-                                <div style={styles.cardBanner(idx)}>
-                                    <div style={{ position: 'absolute', top: 12, right: 12, color: '#fff', cursor: 'default' }}>
-                                        &#8942; {/* Vertical Ellipsis */}
-                                    </div>
+                                <div style={styles.cardBanner}>
                                     <h2 style={styles.cardTitle}>{cls.name}</h2>
-                                    <div style={styles.cardSection}>Section 1</div>
+                                    {/* REMOVED ELLIPSIS and SECTION */}
                                 </div>
 
                                 <div style={styles.cardBody}>
-                                    {/* Since we don't have teacher name in classroom object, we assume "Me" or blank */}
-                                    <div style={styles.teacherName}>Created {new Date(cls.createdAt).toLocaleDateString()}</div>
+                                    <div style={styles.dateInfo}>Created {new Date(cls.createdAt).toLocaleDateString()}</div>
+                                    <div style={styles.cardAction}>Open Class &rarr;</div>
                                 </div>
 
-                                <div style={styles.cardFooter}>
-                                    {/* Folder icon placeholder */}
-                                    <div style={{ padding: 8, borderRadius: '50%', cursor: 'pointer', color: '#5f6368' }} title="Open gradebook">
-                                        &#128193;
-                                    </div>
-                                </div>
+                                {/* REMOVED FOLDER ICON FOOTER */}
                             </div>
                         ))}
                     </div>
@@ -322,7 +307,6 @@ function ClassroomSelectionPage({ onLogout }) {
                                 value={newClassName}
                                 onChange={(e) => setNewClassName(e.target.value)}
                             />
-                            {/* Could add section, subject, room inputs here if model supported it */}
 
                             <div style={styles.modalActions}>
                                 <button

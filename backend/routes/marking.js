@@ -1,15 +1,17 @@
 // backend/routes/marking.js
 import express from "express";
 import { gradeAnswer } from "../ai/marking.js";
+import { identifyAndExtract } from "../ai/batchMarking.js";
+import { extractStudentAnswers, validateFileSize, MAX_FILE_SIZE } from "../ai/pdfVision.js";
 import Assessment from "../models/Assessment.js";
+import Student from "../models/Student.js";
 import Submission from "../models/Submission.js";
 import { requireAuth } from "./middleware.js";
 
-// PDF import deps
+// File handling deps
 import fs from "fs/promises";
 import fsSync from "fs";
 import multer from "multer";
-import pdfParse from "pdf-parse-debugging-disabled";
 
 const router = express.Router();
 router.use(requireAuth);
@@ -19,21 +21,28 @@ const uploadDir = "/tmp/uploads";
 if (!fsSync.existsSync(uploadDir)) {
   fsSync.mkdirSync(uploadDir, { recursive: true });
 }
-const upload = multer({ dest: uploadDir });
+
+// File size limit for uploads (25MB)
+const upload = multer({
+  dest: uploadDir,
+  limits: { fileSize: MAX_FILE_SIZE }
+});
 
 /**
- * Import student answers from PDF
+ * Import student answers from PDF using GPT-4o Vision
  * POST /marking/assessment/:assessmentId/student/:studentId/import/pdf
  * multipart/form-data:
  *   - answersPdf: PDF file (required)
  *
  * Returns:
- * { answers: [string, ...], extractedText: string, foundCount: number, anyFilled: boolean }
+ * { answers: [string, ...], pageCount: number, anyFilled: boolean }
  */
 router.post(
   "/assessment/:assessmentId/student/:studentId/import/pdf",
   upload.single("answersPdf"),
   async (req, res) => {
+    let filePath = null;
+
     try {
       const { assessmentId } = req.params;
       const file = req.file;
@@ -42,95 +51,48 @@ router.post(
         return res.status(400).json({ error: "answersPdf is required" });
       }
 
+      filePath = file.path;
+
+      // Validate file size
+      try {
+        validateFileSize(file.size);
+      } catch (sizeErr) {
+        await fs.unlink(filePath).catch(() => { });
+        return res.status(413).json({ error: sizeErr.message });
+      }
+
       const assessment = await Assessment.findOne({
         _id: assessmentId,
         teacherId: req.teacherId,
       });
 
       if (!assessment) {
+        await fs.unlink(filePath).catch(() => { });
         return res.status(404).json({ error: "Assessment not found" });
       }
 
-      const buf = await fs.readFile(file.path);
-      const parsed = await pdfParse(buf);
-      const text = (parsed?.text || "").replace(/\r/g, "\n");
-
-      const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-      function markerCandidates(q, index) {
-        const label = (q.label || "").trim();
-        const num = String(index + 1);
-        const c = [];
-
-        if (label) {
-          c.push(label, `${label}.`, `${label})`, `Q${label}`, `Q${label}.`);
-        }
-
-        c.push(num, `${num}.`, `${num})`, `Q${num}`, `Q${num}.`);
-
-        return [...new Set(c.map((x) => String(x).trim()).filter(Boolean))];
-      }
-
-      const lower = text.toLowerCase();
-
-      // Find question header positions in the extracted PDF text
-      const hits = assessment.questions
-        .map((q, i) => {
-          for (const m of markerCandidates(q, i)) {
-            // try to match at start of a line
-            const re = new RegExp(`(^|\\n)\\s*${esc(m)}\\b`, "i");
-            const match = re.exec(lower);
-            if (match) {
-              // match.index points to start of match (might include \n); good enough for slicing
-              return { qIndex: i, idx: match.index, marker: m };
-            }
-          }
-          return null;
-        })
-        .filter(Boolean)
-        .sort((a, b) => a.idx - b.idx);
-
-      const answers = new Array(assessment.questions.length).fill("");
-
-      // Fallback: single-question assessments (e.g., essay) without detectable headers
-      if (hits.length === 0 && assessment.questions.length === 1) {
-        answers[0] = text.trim();
-      }
-
-      // Slice text between detected headers
-      for (let i = 0; i < hits.length; i++) {
-        const cur = hits[i];
-        const next = hits[i + 1];
-
-        const start = cur.idx;
-        const end = next ? next.idx : text.length;
-
-        let chunk = text.slice(start, end);
-
-        // Remove marker from beginning
-        const rm = new RegExp(`(^|\\n)\\s*${esc(cur.marker)}\\b\\s*`, "i");
-        chunk = chunk.replace(rm, "\n");
-
-        // Clean extra whitespace
-        chunk = chunk.replace(/\n{3,}/g, "\n\n").trim();
-
-        answers[cur.qIndex] = chunk;
-      }
+      // Read PDF and extract answers using Vision AI
+      const buf = await fs.readFile(filePath);
+      const result = await extractStudentAnswers(buf, assessment);
 
       // Cleanup temp upload
-      await fs.unlink(file.path).catch(() => {});
-
-      const anyFilled = answers.some((a) => (a || "").trim().length > 0);
+      await fs.unlink(filePath).catch(() => { });
 
       return res.json({
-        answers,
-        extractedText: text,
-        foundCount: hits.length,
-        anyFilled,
+        answers: result.answers,
+        pageCount: result.pageCount,
+        anyFilled: result.anyFilled,
       });
     } catch (err) {
+      // Ensure cleanup on error
+      if (filePath) {
+        await fs.unlink(filePath).catch(() => { });
+      }
       console.error("Import student answers PDF failed:", err);
-      return res.status(500).json({ error: "Failed to import student answers from PDF" });
+
+      // Return user-friendly error messages
+      const message = err.message || "Failed to import student answers from PDF";
+      return res.status(500).json({ error: message });
     }
   }
 );
@@ -287,5 +249,71 @@ router.post("/assessment/:assessmentId/student/:studentId", async (req, res) => 
     return res.status(500).json({ error: "Failed to grade assessment" });
   }
 });
+
+/**
+ * Batch process student papers
+ * POST /marking/assessment/:assessmentId/batch
+ * multipart/form-data:
+ *   - papers: array of files (images/PDFs)
+ */
+router.post(
+  "/assessment/:assessmentId/batch",
+  upload.array("papers", 50),
+  async (req, res) => {
+    try {
+      const { assessmentId } = req.params;
+      const files = req.files;
+
+      if (!files || files.length === 0) {
+        return res.status(400).json({ error: "No files uploaded" });
+      }
+
+      const assessment = await Assessment.findOne({
+        _id: assessmentId,
+        teacherId: req.teacherId,
+      });
+
+      if (!assessment) {
+        return res.status(404).json({ error: "Assessment not found" });
+      }
+
+      const students = await Student.find({
+        teacherId: req.teacherId,
+        classroomId: assessment.classroomId,
+      });
+
+      const results = [];
+
+      for (const file of files) {
+        try {
+          const buf = await fs.readFile(file.path);
+          // For now assuming image/jpeg, but could detect from file.mimetype
+          const extraction = await identifyAndExtract(buf, assessment, students, file.mimetype);
+
+          results.push({
+            filename: file.originalname,
+            extraction,
+            status: "success",
+          });
+
+          // Cleanup
+          await fs.unlink(file.path).catch(() => { });
+        } catch (fileErr) {
+          console.error(`Error processing file ${file.originalname}:`, fileErr);
+          results.push({
+            filename: file.originalname,
+            error: fileErr.message,
+            status: "error",
+          });
+        }
+      }
+
+      return res.json({ results });
+    } catch (err) {
+      console.error("Error in batch marking route:", err);
+      return res.status(500).json({ error: "Batch processing failed" });
+    }
+  }
+);
 
 export default router;

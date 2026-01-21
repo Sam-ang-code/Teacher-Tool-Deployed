@@ -147,6 +147,25 @@ export const api = {
     );
   },
 
+  // BATCH MARKING
+  batchMarkAssessments(assessmentId, files) {
+    const formData = new FormData();
+    files.forEach((file) => {
+      formData.append("papers", file);
+    });
+
+    return axios.post(
+      `${BASE}/marking/assessment/${assessmentId}/batch`,
+      formData,
+      {
+        headers: {
+          ...authHeaders(),
+          "Content-Type": "multipart/form-data",
+        },
+      }
+    );
+  },
+
   // REPORTS
   generateReport(studentId) {
     return axios.post(`${BASE}/reports`, { studentId }, { headers: authHeaders() });

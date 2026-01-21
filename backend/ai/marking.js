@@ -60,6 +60,7 @@ export async function gradeAnswer({
 You are a strict but fair teacher grading ONE question.
 
 You MUST use the MARKING INFORMATION below.
+- Note: The STUDENT ANSWER might be transcribed from handwriting. Be lenient with minor transcription errors, OCR artifacting, or capitalization/punctuation issues that don't change the meaning.
 - If criteria/sample/also-accept are missing, use the legacy rubric text.
 - If marking info is weak/empty, be conservative (do not guess generously).
 - Award points from 0 to MAX POINTS inclusive (integer).
@@ -105,36 +106,36 @@ Rules for fields:
 - missingInfo: include items like "criteria missing", "sample answer missing", "alsoAccept missing", "legacy rubric missing"
 `.trim();
 
-const completion = await client.chat.completions.create({
-  model: "gpt-4o-mini",
-  messages: [{ role: "user", content: prompt }],
-  temperature: 0,
-  response_format: {
-    type: "json_schema",
-    json_schema: {
-      name: "marking_result",
-      schema: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          awardedPoints: { type: "number" },
-          score: { type: "number" },
-          grade: { type: "string" },
-          confidence: { type: "number" },
-          feedback: { type: "string" },
-          missingInfo: { type: "array", items: { type: "string" } },
+  const completion = await client.chat.completions.create({
+    model: "gpt-4o-mini",
+    messages: [{ role: "user", content: prompt }],
+    temperature: 0,
+    response_format: {
+      type: "json_schema",
+      json_schema: {
+        name: "marking_result",
+        schema: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            awardedPoints: { type: "number" },
+            score: { type: "number" },
+            grade: { type: "string" },
+            confidence: { type: "number" },
+            feedback: { type: "string" },
+            missingInfo: { type: "array", items: { type: "string" } },
+          },
+          required: ["awardedPoints", "score", "grade", "confidence", "feedback", "missingInfo"],
         },
-        required: ["awardedPoints", "score", "grade", "confidence", "feedback", "missingInfo"],
       },
     },
-  },
-});
+  });
 
-const parsed = completion.choices?.[0]?.message?.content
-  ? JSON.parse(completion.choices[0].message.content)
-  : {};
+  const parsed = completion.choices?.[0]?.message?.content
+    ? JSON.parse(completion.choices[0].message.content)
+    : {};
 
-  
+
 
   // Hard clamp/sanitize so we don't break downstream
   const mp = Number(maxPoints) > 0 ? Number(maxPoints) : 1;
@@ -150,10 +151,10 @@ const parsed = completion.choices?.[0]?.message?.content
     : 0.5;
 
   let grade = typeof parsed.grade === "string" ? parsed.grade.trim() : "C";
-grade = grade.replace(/[^A-F]/g, "");
-if (!["A", "B", "C", "D", "E", "F"].includes(grade)) grade = "C";
+  grade = grade.replace(/[^A-F]/g, "");
+  if (!["A", "B", "C", "D", "E", "F"].includes(grade)) grade = "C";
 
-  
+
   const feedback = typeof parsed.feedback === "string" ? parsed.feedback : "";
 
   const missingInfo = Array.isArray(parsed.missingInfo)

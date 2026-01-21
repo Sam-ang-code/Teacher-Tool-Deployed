@@ -10,6 +10,7 @@ import Layout from "./components/Layout.jsx";
 import ImportAssessmentPage from "./pages/ImportAssessmentPage.jsx";
 import AssessmentsPage from "./pages/AssessmentsPage.jsx";
 import AssessmentDetailPage from "./pages/AssessmentDetailPage.jsx";
+import BatchMarkingPage from "./pages/BatchMarkingPage.jsx";
 import SubmissionReviewPage from "./pages/SubmissionReviewPage";
 import BlockGamePage from "./pages/BlockGamePage.jsx";
 import ClassroomSelectionPage from "./pages/ClassroomSelectionPage.jsx";
@@ -38,6 +39,7 @@ function MainApp({ onLogout }) {
         <Route path="/import" element={<ImportAssessmentPage />} />
         <Route path="/assessments" element={<AssessmentsPage />} />
         <Route path="/assessments/:id" element={<AssessmentDetailPage />} />
+        <Route path="/assessments/:assessmentId/batch" element={<BatchMarkingPage />} />
         <Route path="*" element={<Navigate to="/dashboard" />} />
       </Routes>
     </Layout>

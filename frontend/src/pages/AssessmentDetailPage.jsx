@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams, Link, useNavigate } from "react-router-dom";
 import api from "../api.js";
 
 export default function AssessmentDetailPage() {
   const { id } = useParams();
+  const navigate = useNavigate();
 
   const [assessment, setAssessment] = useState(null);
   const [draft, setDraft] = useState(null);
@@ -138,9 +139,15 @@ export default function AssessmentDetailPage() {
       <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 12 }}>
         <h2 style={{ margin: 0 }}>{draft.title || "(untitled)"}</h2>
         <button
+          onClick={() => navigate(`/assessments/${id}/batch`)}
+          style={{ marginLeft: "auto" }}
+        >
+          Batch Mark Students
+        </button>
+        <button
           onClick={save}
           disabled={saving}
-          style={{ marginLeft: "auto" }}
+          style={{ marginLeft: 12 }}
         >
           {saving ? "Saving..." : "Save changes"}
         </button>

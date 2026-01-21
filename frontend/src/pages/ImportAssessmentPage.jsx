@@ -2,6 +2,73 @@
 import React, { useState } from "react";
 import { api } from "../api";
 import { useClassroom } from "../context/ClassroomContext";
+import { theme, btnStyle } from "../theme";
+
+const styles = {
+  container: {
+    maxWidth: 800,
+    margin: "0 auto",
+    padding: 32,
+    fontFamily: theme.fonts.body,
+  },
+  h1: { fontSize: 28, fontWeight: 700, color: theme.colors.text, marginBottom: 16, fontFamily: theme.fonts.heading },
+  p: { fontSize: 15, lineHeight: 1.6, color: theme.colors.textSecondary, marginBottom: 24 },
+
+  panel: {
+    background: theme.colors.surface,
+    padding: 24,
+    borderRadius: 12,
+    border: `1px solid ${theme.colors.border}`,
+    boxShadow: theme.shadows.card,
+    marginBottom: 24,
+  },
+
+  label: { display: "block", fontSize: 13, fontWeight: 700, color: theme.colors.text, marginBottom: 8 },
+  input: {
+    width: "100%",
+    padding: "10px 12px",
+    borderRadius: 8,
+    border: `1px solid ${theme.colors.border}`,
+    fontSize: 14,
+    marginBottom: 16,
+    boxSizing: "border-box",
+  },
+  textarea: {
+    width: "100%",
+    padding: 12,
+    borderRadius: 8,
+    border: `1px solid ${theme.colors.border}`,
+    fontFamily: "monospace",
+    fontSize: 13,
+    minHeight: 300,
+    boxSizing: "border-box",
+    marginBottom: 16,
+  },
+
+  pre: {
+    background: "#f8f9fa",
+    padding: 16,
+    borderRadius: 8,
+    fontSize: 12,
+    overflowX: "auto",
+    border: `1px solid ${theme.colors.border}`,
+    marginTop: 16,
+  },
+
+  status: {
+    fontStyle: "italic",
+    marginTop: 16,
+    color: theme.colors.textSecondary,
+  },
+  successBox: {
+    marginTop: 24,
+    padding: 16,
+    border: `1px solid ${theme.colors.success}`,
+    background: theme.colors.success + "15",
+    borderRadius: 8,
+    color: "#0d5a28",
+  }
+};
 
 export default function ImportAssessmentPage() {
   const [mode, setMode] = useState("json"); // "json" or "pdf"
@@ -20,6 +87,8 @@ export default function ImportAssessmentPage() {
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState("");
   const [createdAssessment, setCreatedAssessment] = useState(null);
+
+  const { selectedClassroom } = useClassroom();
 
   // ---- JSON IMPORT HANDLERS ----
 
@@ -86,7 +155,6 @@ export default function ImportAssessmentPage() {
     setCreatedAssessment(null);
   }
 
-  const { selectedClassroom } = useClassroom();
 
   async function uploadPdf(e) {
     e.preventDefault();
@@ -123,77 +191,65 @@ export default function ImportAssessmentPage() {
   // ---- RENDER ----
 
   return (
-    <div style={{ maxWidth: "800px", margin: "0 auto", padding: "1rem" }}>
-      <h1>Import Assessment</h1>
+    <div style={styles.container}>
+      <h1 style={styles.h1}>Import Assessment</h1>
 
-      <p>
+      <p style={styles.p}>
         You can either paste <strong>JSON</strong> describing an assessment, or
         upload <strong>exam PDFs</strong> (paper + optional marking guidelines)
         and let the AI build the question list.
       </p>
 
       {/* Mode toggle */}
-      <div style={{ margin: "1rem 0" }}>
+      <div style={{ marginBottom: 24, display: 'flex', gap: 12 }}>
         <button
           type="button"
           onClick={() => setMode("json")}
-          disabled={mode === "json"}
-          style={{ marginRight: "0.5rem" }}
+          style={btnStyle(mode === "json" ? "primary" : "ghost")}
         >
-          JSON import
+          JSON Import
         </button>
         <button
           type="button"
           onClick={() => setMode("pdf")}
-          disabled={mode === "pdf"}
+          style={btnStyle(mode === "pdf" ? "primary" : "ghost")}
         >
-          PDF import (AI)
+          PDF Import (AI)
         </button>
       </div>
 
       {/* JSON MODE UI */}
       {mode === "json" && (
-        <section style={{ border: "1px solid #ccc", padding: "1rem" }}>
-          <h2>JSON import</h2>
-          <p>
+        <section style={styles.panel}>
+          <h2 style={{ marginTop: 0, fontSize: 18, marginBottom: 16 }}>JSON Import</h2>
+          <p style={styles.p}>
             Paste a JSON object with <code>title</code>, optional{" "}
-            <code>subject</code>, and a <code>questions[]</code> array. This is
-            basically the Assessment document you want to create.
+            <code>subject</code>, and a <code>questions[]</code> array.
           </p>
 
           <textarea
             value={jsonText}
             onChange={handleJsonChange}
-            rows={12}
-            style={{ width: "100%", fontFamily: "monospace" }}
+            style={styles.textarea}
             placeholder='{"title": "Test", "subject": "Maths", "questions": [...] }'
           />
 
-          <div style={{ marginTop: "0.5rem" }}>
-            <button type="button" onClick={parseJson} disabled={loading}>
+          <div style={{ display: 'flex', gap: 12 }}>
+            <button type="button" style={btnStyle("ghost")} onClick={parseJson} disabled={loading}>
               Parse JSON
             </button>
             <button
               type="button"
               onClick={uploadJson}
               disabled={loading || !jsonPreview}
-              style={{ marginLeft: "0.5rem" }}
+              style={btnStyle("primary")}
             >
               Upload to server
             </button>
           </div>
 
           {jsonPreview && (
-            <pre
-              style={{
-                marginTop: "1rem",
-                padding: "0.5rem",
-                background: "#f7f7f7",
-                maxHeight: "250px",
-                overflow: "auto",
-                fontSize: "0.9rem",
-              }}
-            >
+            <pre style={styles.pre}>
               {JSON.stringify(jsonPreview, null, 2)}
             </pre>
           )}
@@ -202,71 +258,61 @@ export default function ImportAssessmentPage() {
 
       {/* PDF MODE UI */}
       {mode === "pdf" && (
-        <section style={{ border: "1px solid #ccc", padding: "1rem" }}>
-          <h2>PDF import (AI)</h2>
-          <p>
-            Upload the exam paper PDF, and optionally the marking guidelines
-            PDF. The server will extract text and ask the AI to build an
-            assessment with question types (MCQ / short / extended) and
-            rubrics.
+        <section style={styles.panel}>
+          <h2 style={{ marginTop: 0, fontSize: 18, marginBottom: 16 }}>PDF Import (AI)</h2>
+          <p style={styles.p}>
+            Upload the exam paper PDF, and optionally the marking guidelines PDF.
           </p>
 
           <form onSubmit={uploadPdf}>
-            <div style={{ marginBottom: "0.5rem" }}>
-              <label>
-                Title:{" "}
-                <input
-                  type="text"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g. 2025 HSC Maths Advanced"
-                  style={{ width: "100%" }}
-                />
-              </label>
+            <div style={{ marginBottom: 16 }}>
+              <label style={styles.label}>Title</label>
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g. 2025 HSC Maths Advanced"
+                style={styles.input}
+              />
             </div>
 
-            <div style={{ marginBottom: "0.5rem" }}>
-              <label>
-                Subject:{" "}
-                <input
-                  type="text"
-                  value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
-                  placeholder="e.g. Mathematics"
-                  style={{ width: "100%" }}
-                />
-              </label>
+            <div style={{ marginBottom: 16 }}>
+              <label style={styles.label}>Subject</label>
+              <input
+                type="text"
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                placeholder="e.g. Mathematics"
+                style={styles.input}
+              />
             </div>
 
-            <div style={{ marginBottom: "0.5rem" }}>
-              <label>
-                Exam paper PDF (required):{" "}
-                <input type="file" accept="application/pdf" onChange={handlePaperChange} />
-              </label>
+            <div style={{ marginBottom: 16 }}>
+              <label style={styles.label}>Exam paper PDF (required)</label>
+              <input type="file" accept="application/pdf" onChange={handlePaperChange} style={styles.input} />
               {paperFile && (
-                <div style={{ fontSize: "0.85rem" }}>
+                <div style={{ fontSize: 13, color: theme.colors.primary, marginTop: -8, marginBottom: 12 }}>
                   Selected: {paperFile.name}
                 </div>
               )}
             </div>
 
-            <div style={{ marginBottom: "0.5rem" }}>
-              <label>
-                Marking guidelines PDF (optional):{" "}
-                <input
-                  type="file"
-                  accept="application/pdf"
-                  onChange={handleMarkingChange}
-                />
-              </label>
+            <div style={{ marginBottom: 24 }}>
+              <label style={styles.label}>Marking guidelines PDF (optional)</label>
+              <input
+                type="file"
+                accept="application/pdf"
+                onChange={handleMarkingChange}
+                style={styles.input}
+              />
               {markingFile && (
-                <div style={{ fontSize: "0.85rem" }}>
+                <div style={{ fontSize: 13, color: theme.colors.primary, marginTop: -8, marginBottom: 12 }}>
                   Selected: {markingFile.name}
                 </div>
               )}
             </div>
 
-            <button type="submit" disabled={loading}>
+            <button type="submit" disabled={loading} style={btnStyle("primary")}>
               {loading ? "Importing..." : "Import from PDFs"}
             </button>
           </form>
@@ -275,33 +321,16 @@ export default function ImportAssessmentPage() {
 
       {/* STATUS + RESULT */}
       {status && (
-        <p style={{ marginTop: "1rem", fontStyle: "italic" }}>{status}</p>
+        <p style={styles.status}>{status}</p>
       )}
 
       {createdAssessment && (
-        <div
-          style={{
-            marginTop: "1rem",
-            padding: "0.75rem",
-            border: "1px solid #4caf50",
-            background: "#e8f5e9",
-          }}
-        >
-          <h3>Created assessment</h3>
-          <p>
-            <strong>ID:</strong> {createdAssessment._id}
-          </p>
-          <p>
-            <strong>Title:</strong> {createdAssessment.title}
-          </p>
-          <p>
-            <strong>Subject:</strong> {createdAssessment.subject || "—"}
-          </p>
-          <p>
+        <div style={styles.successBox}>
+          <h3 style={{ margin: "0 0 12px", fontSize: 16 }}>Created assessment</h3>
+          <p style={{ margin: "4px 0" }}><strong>Title:</strong> {createdAssessment.title}</p>
+          <p style={{ margin: "4px 0" }}>
             <strong>Questions:</strong>{" "}
-            {createdAssessment.questions
-              ? createdAssessment.questions.length
-              : 0}
+            {createdAssessment.questions ? createdAssessment.questions.length : 0}
           </p>
         </div>
       )}

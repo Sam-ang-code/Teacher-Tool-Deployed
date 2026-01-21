@@ -8,6 +8,17 @@ RUN npm run build
 
 # ---------- Backend install ----------
 FROM node:22-alpine AS backend-build
+# Install build dependencies for node-canvas
+RUN apk add --no-cache \
+    build-base \
+    g++ \
+    cairo-dev \
+    pango-dev \
+    jpeg-dev \
+    giflib-dev \
+    librsvg-dev \
+    poppler-utils
+
 WORKDIR /app/backend
 COPY backend/package*.json ./
 RUN npm ci --omit=dev
@@ -15,6 +26,15 @@ COPY backend ./
 
 # ---------- Final runtime ----------
 FROM node:22-alpine
+# Install runtime dependencies for node-canvas
+RUN apk add --no-cache \
+    cairo \
+    pango \
+    jpeg \
+    giflib \
+    librsvg \
+    poppler-utils
+
 WORKDIR /app
 
 COPY --from=backend-build /app/backend ./backend

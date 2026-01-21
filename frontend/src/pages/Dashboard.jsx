@@ -3,49 +3,57 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { useClassroom } from "../context/ClassroomContext";
 
+import { theme } from "../theme";
+
 const styles = {
   grid: {
     display: "grid",
     gridTemplateColumns: "repeat(12, 1fr)",
-    gap: 14,
+    gap: 24, // increased gap
   },
   card: {
-    border: "1px solid #e6e8ef",
-    borderRadius: 18,
-    padding: 16,
-    background: "#ffffff",
+    border: `1px solid ${theme.colors.border}`,
+    borderRadius: 16, // softer radius
+    padding: 24,
+    background: theme.colors.surface,
+    boxShadow: theme.shadows.card,
   },
-  h1: { margin: 0, fontSize: 22, fontWeight: 900, color: "#111827" },
-  sub: { margin: "6px 0 0", color: "#6b7280", lineHeight: 1.4 },
-  ctaRow: { display: "flex", flexWrap: "wrap", gap: 10, marginTop: 14 },
+  h1: { margin: 0, fontSize: 24, fontWeight: 700, color: theme.colors.text, fontFamily: theme.fonts.heading },
+  sub: { margin: "8px 0 0", color: theme.colors.textSecondary, lineHeight: 1.5 },
+  ctaRow: { display: "flex", flexWrap: "wrap", gap: 12, marginTop: 24 },
   btn: {
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    padding: "10px 12px",
-    borderRadius: 12,
-    border: "1px solid #e5e7eb",
-    background: "#111827",
+    padding: "10px 16px",
+    borderRadius: 8,
+    border: "none",
+    background: theme.colors.primary,
     color: "#ffffff",
-    fontWeight: 800,
+    fontWeight: 600,
     textDecoration: "none",
+    fontSize: 14,
+    transition: "background 0.2s",
+    cursor: "pointer",
   },
   btnGhost: {
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    padding: "10px 12px",
-    borderRadius: 12,
-    border: "1px solid #e5e7eb",
-    background: "#ffffff",
-    color: "#111827",
-    fontWeight: 800,
+    padding: "10px 16px",
+    borderRadius: 8,
+    border: `1px solid ${theme.colors.border}`,
+    background: theme.colors.surface,
+    color: theme.colors.text,
+    fontWeight: 600,
     textDecoration: "none",
+    fontSize: 14,
+    cursor: "pointer",
   },
-  statLabel: { fontSize: 12, color: "#6b7280", margin: 0 },
-  statValue: { fontSize: 20, fontWeight: 900, margin: "6px 0 0" },
+  statLabel: { fontSize: 13, color: theme.colors.textSecondary, margin: 0, fontWeight: 500, textTransform: "uppercase", letterSpacing: "0.5px" },
+  statValue: { fontSize: 24, fontWeight: 700, margin: "8px 0 0", color: theme.colors.primary },
 };
 
 export default function Dashboard() {

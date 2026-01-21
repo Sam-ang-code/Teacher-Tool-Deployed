@@ -19,7 +19,7 @@ const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 export async function buildAssessmentFromText(params) {
   const { title, subject, paperText, markingGuidelinesText } = params;
 
-const systemPrompt = `
+  const systemPrompt = `
 You are converting an exam into structured JSON for an auto-marking system.
 
 You are given:
@@ -78,7 +78,7 @@ ${markingGuidelinesText || "None provided."}
 `.trim();
 
   const completion = await client.chat.completions.create({
-    model: "gpt-4.1-mini",
+    model: "gpt-4o-mini",
     temperature: 0,
     messages: [
       { role: "system", content: systemPrompt },
