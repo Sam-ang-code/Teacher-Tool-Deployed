@@ -1,4 +1,6 @@
 // backend/server.js
+console.log("🚀 Starting server initialization...");
+
 import express from "express";
 import mongoose from "mongoose";
 import cors from "cors";
@@ -6,37 +8,57 @@ import dotenv from "dotenv";
 import path from "path";
 import { fileURLToPath } from "url";
 
+console.log("✅ Core modules imported");
+
+//Import routes
+import authRoutes from "./routes/auth.js";
+console.log("✅ authRoutes imported");
+
+import studentRoutes from "./routes/students.js";
+console.log("✅ studentRoutes imported");
+
+import noteRoutes from "./routes/notes.js";
+console.log("✅ noteRoutes imported");
+
+import markingRoutes from "./routes/marking.js";
+console.log("✅ markingRoutes imported");
+
+import reportRoutes from "./routes/reports.js";
+console.log("✅ reportRoutes imported");
+
+import assessmentRoutes from "./routes/assessments.js";
+console.log("✅ assessmentRoutes imported");
+
+import submissionsRouter from "./routes/submissions.js";
+console.log("✅ submissionsRouter imported");
+
+import blockGameRoutes from "./routes/blockgame.js";
+console.log("✅ blockGameRoutes imported");
+
+import classroomRoutes from "./routes/classrooms.js";
+console.log("✅ classroomRoutes imported");
+
+console.log("✅ All routes imported successfully");
+
 dotenv.config();
+console.log("✅ dotenv configured");
 
 const app = express();
+let mongoConnected = false;
 
 // Middleware
 app.use(cors());
 app.use(express.json());
+console.log("✅ Middleware configured");
 
-// Mongo (Atlas)
-if (!process.env.MONGO_URI) {
-  throw new Error("MONGO_URI is not set");
-}
-
-mongoose
-  .connect(process.env.MONGO_URI)
-  .then(() => console.log("Mongo connected"))
-  .catch((err) => {
-    console.error("Mongo connection error", err);
-    process.exit(1);
+// Health check endpoint for Cloud Run
+app.get("/health", (req, res) => {
+  res.status(200).json({
+    status: "ok",
+    mongoConnected,
+    timestamp: new Date().toISOString()
   });
-
-// Routes
-import authRoutes from "./routes/auth.js";
-import studentRoutes from "./routes/students.js";
-import noteRoutes from "./routes/notes.js";
-import markingRoutes from "./routes/marking.js";
-import reportRoutes from "./routes/reports.js";
-import assessmentRoutes from "./routes/assessments.js";
-import submissionsRouter from "./routes/submissions.js";
-import blockGameRoutes from "./routes/blockgame.js";
-import classroomRoutes from "./routes/classrooms.js";
+});
 
 // ✅ API prefix (makes frontend BASE="/api" work in production)
 app.use("/api/auth", authRoutes);
@@ -48,6 +70,7 @@ app.use("/api/assessments", assessmentRoutes);
 app.use("/api/submissions", submissionsRouter);
 app.use("/api/blockgame", blockGameRoutes);
 app.use("/api/classrooms", classroomRoutes);
+console.log("✅ Routes registered");
 
 // Serve frontend (React build)
 const __filename = fileURLToPath(import.meta.url);
@@ -57,7 +80,56 @@ app.use(express.static(path.join(__dirname, "../frontend/dist")));
 app.get("*", (req, res) => {
   res.sendFile(path.join(__dirname, "../frontend/dist/index.html"));
 });
+console.log("✅ Static file serving configured");
 
-// Start
+// Start HTTP server FIRST (required for Cloud Run health checks)
 const PORT = process.env.PORT || 8080;
-app.listen(PORT, "0.0.0.0", () => console.log(`Backend on ${PORT}`));
+console.log(`🔊 Attempting to listen on port ${PORT}...`);
+
+const server = app.listen(PORT, "0.0.0.0", () => {
+  console.log(`✅ ✅ ✅ Server listening on port ${PORT} ✅ ✅ ✅`);
+  console.log(`⏳ Connecting to MongoDB...`);
+
+  // Connect to MongoDB AFTER server is listening
+  if (!process.env.MONGO_URI) {
+    console.error("❌ MONGO_URI is not set");
+    return;
+  }
+
+  mongoose
+    .connect(process.env.MONGO_URI)
+    .then(() => {
+      mongoConnected = true;
+      console.log("✅ MongoDB connected");
+    })
+    .catch((err) => {
+      console.error("❌ MongoDB connection error:", err.message);
+      // Don't exit - let the server continue running for health checks
+    });
+});
+
+// Handle graceful shutdown
+process.on("SIGTERM", () => {
+  console.log("SIGTERM signal received: closing HTTP server");
+  server.close(() => {
+    console.log("HTTP server closed");
+    mongoose.connection.close(false, () => {
+      console.log("MongoDB connection closed");
+      process.exit(0);
+    });
+  });
+});
+
+// Catch any unhandled errors
+process.on('uncaughtException', (err) => {
+  console.error('❌ UNCAUGHT EXCEPTION:', err);
+  console.error(err.stack);
+  process.exit(1);
+});
+
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('❌ UNHANDLED REJECTION at:', promise, 'reason:', reason);
+  process.exit(1);
+});
+
+console.log("✅ Server script finished executing");

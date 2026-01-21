@@ -8,7 +8,7 @@ import Submission from "../models/Submission.js";
 import { buildAssessmentFromText } from "../ai/assessmentImport.js";
 
 // ✅ PDF text extraction
-import pdfParse from "pdf-parse-debugging-disabled";
+import pdfParse from "pdf-parse";
 
 // ✅ Auth (fix CJS->ESM mismatch by importing as ESM)
 import { requireAuth } from "./middleware.js";
