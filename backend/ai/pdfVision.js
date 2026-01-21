@@ -80,6 +80,13 @@ RULES:
 - If a question appears to be unanswered, use an empty string.
 - Return ONLY the extracted text for each answer.
 - For math/formulas, describe them in text form (e.g., "x squared plus 2x equals 5").
+
+**CRITICAL - INDEXING:**
+- Use 0-based indexing for questionIndex (first question = 0, second question = 1, etc.)
+- For example, if the question is labeled "Q1:", use questionIndex: 0
+- For "Q2:", use questionIndex: 1
+- And so on...
+- You MUST extract answers for ALL questions, even if the student left some blank (use empty string).
 `;
 
     // Process in batches if many pages
@@ -148,14 +155,33 @@ RULES:
 
             // Merge batch answers into allAnswers
             for (const ans of parsed.answers || []) {
-                const idx = ans.questionIndex;
-                if (idx >= 0 && idx < allAnswers.length) {
-                    // Append if we already have content (multi-page answers)
-                    if (allAnswers[idx]) {
-                        allAnswers[idx] += "\n" + ans.extractedText;
-                    } else {
-                        allAnswers[idx] = ans.extractedText;
-                    }
+                let idx = ans.questionIndex;
+
+                // Safety check: Handle both 0-based and 1-based indexing
+                // If AI returns 1-based (1, 2, 3...), convert to 0-based (0, 1, 2...)
+                if (idx >= 1 && idx <= assessment.questions.length && allAnswers[idx - 1] !== undefined) {
+                    // Likely 1-based indexing - convert to 0-based
+                    console.warn(`[PDF Extraction] Converting 1-based questionIndex ${idx} to 0-based ${idx - 1}`);
+                    idx = idx - 1;
+                }
+
+                // Validate index range
+                if (idx < 0 || idx >= allAnswers.length) {
+                    console.error(`[PDF Extraction] Invalid questionIndex ${ans.questionIndex} (valid range: 0-${allAnswers.length - 1}). Skipping this answer.`);
+                    continue;
+                }
+
+                // Safety: Check for out-of-bounds
+                if (!allAnswers.hasOwnProperty(idx)) {
+                    console.error(`[PDF Extraction] Index ${idx} out of bounds for allAnswers array. Skipping.`);
+                    continue;
+                }
+
+                // Merge answer (append if multi-page)
+                if (allAnswers[idx] && allAnswers[idx].trim()) {
+                    allAnswers[idx] += "\n" + ans.extractedText;
+                } else {
+                    allAnswers[idx] = ans.extractedText;
                 }
             }
         } catch (parseErr) {
@@ -163,6 +189,13 @@ RULES:
             // Continue to next batch
         }
     }
+
+    // Final safety check: Log any missing answers
+    allAnswers.forEach((answer, idx) => {
+        if (!answer || !answer.trim()) {
+            console.warn(`[PDF Extraction] Question ${idx + 1} (index ${idx}) has no answer extracted`);
+        }
+    });
 
     return {
         answers: allAnswers,
