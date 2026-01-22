@@ -214,40 +214,42 @@ async function processBatch(images, batchIndex, totalBatches, title, subject) {
         image_url: { url: `data:image/png;base64,${img}`, detail: "high" }
     }));
 
-    const systemPrompt = `You are extracting questions from an exam paper for an auto-marking system.
-This is batch ${batchIndex + 1} of ${totalBatches} - extract ONLY questions visible on these pages.
+    const systemPrompt = `You are extracting ACTUAL EXAM QUESTIONS from an exam paper.
 
-MOST IMPORTANT: Look at the QUESTION NUMBERS as printed on the exam paper itself.
-DO NOT renumber questions. Copy the EXACT number format from the paper.
+CRITICAL - WHAT TO EXTRACT:
+Only extract pages that contain ACTUAL NUMBERED QUESTIONS where students write answers.
+A real question has: a number (like "Question 1" or "Q5(a)"), followed by question text asking the student to do/find/calculate/explain something.
+
+CRITICAL - WHAT TO SKIP (return empty array for these pages):
+- Formula sheets / reference sheets
+- Cover pages / instructions to candidates
+- Blank answer pages
+- Tables of contents
+- Marking scheme / rubric pages (these show answers, not questions)
+
+If this batch contains NO actual questions, return: {"questions": []}
 
 Output JSON:
 {
   "questions": [
     {
-      "number": string (EXACT number from paper - see examples below),
+      "number": string (copy EXACT number from paper, e.g. "1", "2(a)", "29(b)"),
       "type": "mcq" | "short" | "extended",
-      "prompt": string,
+      "prompt": string (the actual question text),
       "maxPoints": number,
-      "markingGuide": { "criteriaText": string, "sampleAnswer": string, "alsoAccept": string[] },
+      "markingGuide": { "criteriaText": "", "sampleAnswer": "", "alsoAccept": [] },
       "choices": string[],
-      "correctChoiceIndex": number | null
+      "correctChoiceIndex": null
     }
   ]
 }
 
-QUESTION NUMBER EXAMPLES - Copy EXACTLY as printed:
-- If paper shows "Question 1" with parts "(a)", "(b)", "(c)" → "1(a)", "1(b)", "1(c)"
-- If paper shows "Q29" with "(a)(i)", "(a)(ii)" → "29(a)(i)", "29(a)(ii)"
-- If paper shows "31." with no parts →  "31"
-- If paper shows "2 (a)" → "2(a)"
-- If paper shows "Section B, Question 5(a)" → "5(a)"
-
-WRONG (do not do this):
-- DON'T number as "1", "2", "3", "4"... for subsections
-- DON'T use "49", "50" for questions that are actually "29(a)", "29(b)"
-- DON'T invent your own numbering system
-
-Extract maxPoints from marks shown (e.g., "(3 marks)" → 3).`;
+HOW TO FORMAT QUESTION NUMBERS:
+- "Question 1" → "1"
+- "Question 1(a)" or "1. (a)" → "1(a)"
+- "Question 29" part "(b)" → "29(b)"
+- DO NOT invent sequential numbers like 1, 2, 3, 4, 5... for everything
+- Copy the EXACT numbering you see on the paper`;
 
 
     try {
