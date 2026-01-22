@@ -19,7 +19,8 @@ export const MAX_FILE_SIZE = 25 * 1024 * 1024;
 async function pdfToImages(pdfBuffer) {
     const images = [];
     try {
-        const document = await pdf(pdfBuffer, { scale: 1.5 });
+        // Scale 1.0 to reduce token usage (was 1.5)
+        const document = await pdf(pdfBuffer, { scale: 1.0 });
         for await (const page of document) {
             images.push(page.toString("base64"));
         }
@@ -116,7 +117,7 @@ export async function buildAssessmentFromImages(paperBuffer, markingBuffer, opti
     paperImages.forEach((img, i) => {
         imageContent.push({
             type: "image_url",
-            image_url: { url: `data:image/png;base64,${img}`, detail: "high" }
+            image_url: { url: `data:image/png;base64,${img}`, detail: "auto" }
         });
     });
 
@@ -124,7 +125,7 @@ export async function buildAssessmentFromImages(paperBuffer, markingBuffer, opti
     markingImages.forEach((img, i) => {
         imageContent.push({
             type: "image_url",
-            image_url: { url: `data:image/png;base64,${img}`, detail: "high" }
+            image_url: { url: `data:image/png;base64,${img}`, detail: "auto" }
         });
     });
 
