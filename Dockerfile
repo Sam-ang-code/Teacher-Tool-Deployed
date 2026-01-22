@@ -26,28 +26,19 @@ COPY backend ./
 
 # ---------- Final runtime ----------
 FROM node:22-alpine
-# Install runtime dependencies for node-canvas + bcrypt build deps
+# Install runtime dependencies for node-canvas
 RUN apk add --no-cache \
     cairo \
     pango \
     jpeg \
     giflib \
     librsvg \
-    poppler-utils \
-    python3 \
-    make \
-    g++
+    poppler-utils
 
 WORKDIR /app
 
 COPY --from=backend-build /app/backend ./backend
 COPY --from=frontend-build /app/frontend/dist ./frontend/dist
-
-# Rebuild bcrypt for this architecture
-WORKDIR /app/backend
-RUN npm rebuild bcrypt
-
-WORKDIR /app
 
 ENV NODE_ENV=production
 ENV PORT=8080
