@@ -1,9 +1,9 @@
 // backend/ai/pdfVision.js
-// Unified vision-based PDF extraction using GPT-4o
+// Unified vision-based PDF extraction using GPT-4o with smart question boundary detection
 import OpenAI from "openai";
 import { pdf } from "pdf-to-img";
 
-// Lazy-initialized OpenAI client (avoids crash if env vars not loaded yet)
+// Lazy-initialized OpenAI client
 let client = null;
 function getClient() {
     if (!client) {
@@ -12,10 +12,7 @@ function getClient() {
     return client;
 }
 
-// Max pages per batch to avoid memory issues
 const PAGES_PER_BATCH = 5;
-
-// Max file size (25MB)
 export const MAX_FILE_SIZE = 25 * 1024 * 1024;
 
 /**
@@ -24,7 +21,7 @@ export const MAX_FILE_SIZE = 25 * 1024 * 1024;
 async function pdfToImages(pdfBuffer) {
     const images = [];
     try {
-        const document = await pdf(pdfBuffer, { scale: 2 });
+        const document = await pdf(pdfBuffer, { scale: 1.5 }); // Reduced scale for memory
         for await (const page of document) {
             images.push(page.toString("base64"));
         }
@@ -119,9 +116,6 @@ EXAMPLE for 3 questions where Q2 is blank:
     };
 }
 
-/**
- * Validate file size before processing
- */
 export function validateFileSize(size) {
     if (size > MAX_FILE_SIZE) {
         const maxMB = Math.round(MAX_FILE_SIZE / (1024 * 1024));
@@ -131,12 +125,12 @@ export function validateFileSize(size) {
 }
 
 /**
- * Build an assessment from PDF images using GPT-4o Vision.
- * Uses PARALLEL batch processing for speed and to avoid timeout.
+ * TWO-PASS APPROACH FOR ASSESSMENT IMPORT
+ * Pass 1: Scan for main question boundaries (1, 2, 3... not subsections)
+ * Pass 2: Extract each question group with all subsections + rubric in parallel
  */
 export async function buildAssessmentFromImages(paperBuffer, markingBuffer, options = {}) {
     const { title = "Imported Exam", subject = "Unknown" } = options;
-    const BATCH_SIZE = 3; // Pages per batch for parallel processing
 
     console.log("[Assessment Import] Converting PDF to images...");
     const paperImages = await pdfToImages(paperBuffer);
@@ -146,29 +140,46 @@ export async function buildAssessmentFromImages(paperBuffer, markingBuffer, opti
         markingImages = await pdfToImages(markingBuffer);
     }
 
-    console.log(`[Assessment Import] Processing ${paperImages.length} exam + ${markingImages.length} marking pages`);
+    console.log(`[Assessment Import] ${paperImages.length} exam pages + ${markingImages.length} marking pages`);
 
-    // Combine all images
-    const allImages = [...paperImages, ...markingImages];
+    // PASS 1: Scan for main question numbers (quick, low-detail scan)
+    console.log("[Assessment Import] Pass 1: Scanning for question structure...");
+    const structure = await scanQuestionStructure(paperImages);
+    console.log(`[Assessment Import] Found ${structure.length} main questions: ${structure.map(s => s.number).join(", ")}`);
 
-    // Split into batches
-    const batches = [];
-    for (let i = 0; i < allImages.length; i += BATCH_SIZE) {
-        batches.push(allImages.slice(i, i + BATCH_SIZE));
+    if (structure.length === 0) {
+        console.warn("[Assessment Import] No questions found in structure scan, falling back to single request");
+        return await processSingleRequest(paperImages, markingImages, title, subject);
     }
 
-    console.log(`[Assessment Import] Split into ${batches.length} parallel batches`);
+    // PASS 2: Extract each question group in parallel
+    console.log("[Assessment Import] Pass 2: Extracting question groups in parallel...");
 
-    // Process all batches in PARALLEL
-    const batchPromises = batches.map((batchImages, batchIndex) =>
-        processBatch(batchImages, batchIndex, batches.length, title, subject)
+    // Create page ranges for each main question
+    const questionGroups = [];
+    for (let i = 0; i < structure.length; i++) {
+        const current = structure[i];
+        const next = structure[i + 1];
+        const startPage = current.startPage;
+        const endPage = next ? next.startPage - 1 : paperImages.length - 1;
+
+        questionGroups.push({
+            mainNumber: current.number,
+            pages: paperImages.slice(startPage, endPage + 1),
+            pageRange: `${startPage + 1}-${endPage + 1}`
+        });
+    }
+
+    // Process each question group in parallel with marking images
+    const extractionPromises = questionGroups.map((group, i) =>
+        extractQuestionGroup(group, markingImages, i, questionGroups.length)
     );
 
-    const batchResults = await Promise.all(batchPromises);
+    const results = await Promise.all(extractionPromises);
 
-    // Merge all questions from batches
+    // Merge all questions
     const allQuestions = [];
-    for (const result of batchResults) {
+    for (const result of results) {
         if (result.questions) {
             allQuestions.push(...result.questions);
         }
@@ -176,81 +187,43 @@ export async function buildAssessmentFromImages(paperBuffer, markingBuffer, opti
 
     console.log(`[Assessment Import] Extracted ${allQuestions.length} questions total`);
 
-    // Deduplicate by question number
-    const uniqueQuestions = [];
-    const seenNumbers = new Set();
-    for (const q of allQuestions) {
-        const key = q.number || q.prompt.substring(0, 50);
-        if (!seenNumbers.has(key)) {
-            seenNumbers.add(key);
-            uniqueQuestions.push(q);
-        }
-    }
+    // Sort by question number
+    allQuestions.sort((a, b) => parseQuestionNumber(a.number) - parseQuestionNumber(b.number));
 
-    // Sort by question number naturally
-    uniqueQuestions.sort((a, b) => parseQuestionNumber(a.number) - parseQuestionNumber(b.number));
-
-    return { title, subject, questions: uniqueQuestions };
+    return { title, subject, questions: allQuestions };
 }
 
 /**
- * Parse question number for sorting (handles "29(a)" format)
+ * PASS 1: Quick scan to identify main question boundaries
+ * Returns: [{ number: "1", startPage: 0 }, { number: "2", startPage: 3 }, ...]
  */
-function parseQuestionNumber(num) {
-    if (!num) return 9999;
-    const match = num.match(/^(\d+)/);
-    const mainNum = match ? parseInt(match[1]) : 9999;
-    const subMatch = num.match(/\(([a-z])\)/i);
-    const subOffset = subMatch ? (subMatch[1].toLowerCase().charCodeAt(0) - 96) * 0.01 : 0;
-    return mainNum + subOffset;
-}
-
-/**
- * Process a single batch of images
- */
-async function processBatch(images, batchIndex, totalBatches, title, subject) {
+async function scanQuestionStructure(images) {
+    // Use lower detail for speed
     const imageContent = images.map(img => ({
         type: "image_url",
-        image_url: { url: `data:image/png;base64,${img}`, detail: "high" }
+        image_url: { url: `data:image/png;base64,${img}`, detail: "low" }
     }));
 
-    const systemPrompt = `You are extracting ACTUAL EXAM QUESTIONS from an exam paper.
+    const systemPrompt = `You are scanning an exam paper to find where MAIN questions begin.
 
-CRITICAL - WHAT TO EXTRACT:
-Only extract pages that contain ACTUAL NUMBERED QUESTIONS where students write answers.
-A real question has: a number (like "Question 1" or "Q5(a)"), followed by question text asking the student to do/find/calculate/explain something.
-
-CRITICAL - WHAT TO SKIP (return empty array for these pages):
-- Formula sheets / reference sheets
-- Cover pages / instructions to candidates
-- Blank answer pages
-- Tables of contents
-- Marking scheme / rubric pages (these show answers, not questions)
-
-If this batch contains NO actual questions, return: {"questions": []}
+TASK: For each page, identify if a NEW main question number starts on that page.
+Main questions are numbered 1, 2, 3... or Question 1, Question 2, etc.
+DO NOT include subsections like (a), (b), (i), (ii) - only the MAIN question number.
 
 Output JSON:
 {
   "questions": [
-    {
-      "number": string (copy EXACT number from paper, e.g. "1", "2(a)", "29(b)"),
-      "type": "mcq" | "short" | "extended",
-      "prompt": string (the actual question text),
-      "maxPoints": number,
-      "markingGuide": { "criteriaText": "", "sampleAnswer": "", "alsoAccept": [] },
-      "choices": string[],
-      "correctChoiceIndex": null
-    }
+    { "number": "1", "startPage": 0 },
+    { "number": "2", "startPage": 2 },
+    { "number": "3", "startPage": 5 }
   ]
 }
 
-HOW TO FORMAT QUESTION NUMBERS:
-- "Question 1" → "1"
-- "Question 1(a)" or "1. (a)" → "1(a)"
-- "Question 29" part "(b)" → "29(b)"
-- DO NOT invent sequential numbers like 1, 2, 3, 4, 5... for everything
-- Copy the EXACT numbering you see on the paper`;
-
+RULES:
+- startPage is 0-indexed (first page = 0)
+- Only include MAIN question numbers (1, 2, 3... NOT 1a, 1b, 2(i))
+- If Question 2 has parts (a), (b), (c), only list Question 2 once
+- Skip formula sheets, cover pages, blank pages`;
 
     try {
         const response = await getClient().chat.completions.create({
@@ -260,7 +233,7 @@ HOW TO FORMAT QUESTION NUMBERS:
                 {
                     role: "user",
                     content: [
-                        { type: "text", text: `Extract questions from batch ${batchIndex + 1}.` },
+                        { type: "text", text: `Scan these ${images.length} pages and identify where each MAIN question starts.` },
                         ...imageContent
                     ]
                 }
@@ -268,7 +241,101 @@ HOW TO FORMAT QUESTION NUMBERS:
             response_format: {
                 type: "json_schema",
                 json_schema: {
-                    name: "batch_questions",
+                    name: "question_structure",
+                    schema: {
+                        type: "object",
+                        properties: {
+                            questions: {
+                                type: "array",
+                                items: {
+                                    type: "object",
+                                    properties: {
+                                        number: { type: "string" },
+                                        startPage: { type: "integer" }
+                                    },
+                                    required: ["number", "startPage"]
+                                }
+                            }
+                        },
+                        required: ["questions"]
+                    }
+                }
+            },
+            temperature: 0,
+        });
+
+        const parsed = JSON.parse(response.choices[0].message.content);
+        return parsed.questions || [];
+    } catch (err) {
+        console.error("[Assessment Import] Structure scan failed:", err.message);
+        return [];
+    }
+}
+
+/**
+ * PASS 2: Extract a single question group with all its subsections
+ */
+async function extractQuestionGroup(group, markingImages, groupIndex, totalGroups) {
+    // Combine question pages with all marking images (for rubric)
+    const allImages = [...group.pages, ...markingImages];
+
+    const imageContent = allImages.map(img => ({
+        type: "image_url",
+        image_url: { url: `data:image/png;base64,${img}`, detail: "high" }
+    }));
+
+    const systemPrompt = `You are extracting Question ${group.mainNumber} and ALL its parts from an exam.
+
+TASK: Extract Question ${group.mainNumber} and all its subsections (a), (b), (c), (i), (ii) etc.
+The marking rubric is also provided - extract criteria, sample answers, and acceptable answers.
+
+Output JSON:
+{
+  "questions": [
+    {
+      "number": string (e.g., "${group.mainNumber}", "${group.mainNumber}(a)", "${group.mainNumber}(b)"),
+      "type": "mcq" | "short" | "extended",
+      "prompt": string (the question text),
+      "maxPoints": number,
+      "markingGuide": {
+        "criteriaText": string (marking criteria from rubric),
+        "sampleAnswer": string (model answer from rubric),
+        "alsoAccept": string[] (alternative answers from rubric)
+      },
+      "choices": string[] (for MCQ only),
+      "correctChoiceIndex": number | null (for MCQ: A=0, B=1, C=2, D=3)
+    }
+  ]
+}
+
+QUESTION NUMBERING:
+- Main question only: "${group.mainNumber}"
+- With parts: "${group.mainNumber}(a)", "${group.mainNumber}(b)", "${group.mainNumber}(a)(i)"
+- Preserve EXACT structure from the exam paper
+
+MARKING GUIDE:
+- Look at the marking rubric pages for criteria and answers
+- criteriaText: What earns marks (e.g., "1 mark for method, 1 mark for answer")
+- sampleAnswer: The model answer if provided
+- alsoAccept: Alternative acceptable answers`;
+
+    try {
+        const response = await getClient().chat.completions.create({
+            model: "gpt-4o",
+            messages: [
+                { role: "system", content: systemPrompt },
+                {
+                    role: "user",
+                    content: [
+                        { type: "text", text: `Extract Question ${group.mainNumber} (pages ${group.pageRange}) with all subsections and rubric info.` },
+                        ...imageContent
+                    ]
+                }
+            ],
+            response_format: {
+                type: "json_schema",
+                json_schema: {
+                    name: "question_group",
                     schema: {
                         type: "object",
                         properties: {
@@ -305,11 +372,11 @@ HOW TO FORMAT QUESTION NUMBERS:
         });
 
         const parsed = JSON.parse(response.choices[0].message.content);
-        console.log(`[Assessment Import] Batch ${batchIndex + 1}/${totalBatches}: ${parsed.questions?.length || 0} questions`);
+        console.log(`[Assessment Import] Q${group.mainNumber}: ${parsed.questions?.length || 0} parts extracted`);
 
-        // Normalize questions
+        // Normalize
         const questions = (parsed.questions || []).map(q => ({
-            number: q.number || null,
+            number: q.number || group.mainNumber,
             type: ["mcq", "short", "extended"].includes(q.type) ? q.type : "short",
             prompt: String(q.prompt || "").trim(),
             rubric: "",
@@ -325,7 +392,126 @@ HOW TO FORMAT QUESTION NUMBERS:
 
         return { questions };
     } catch (err) {
-        console.error(`[Assessment Import] Batch ${batchIndex + 1} failed:`, err.message);
+        console.error(`[Assessment Import] Q${group.mainNumber} extraction failed:`, err.message);
         return { questions: [] };
     }
+}
+
+/**
+ * Fallback: Process everything in a single request
+ */
+async function processSingleRequest(paperImages, markingImages, title, subject) {
+    const allImages = [...paperImages, ...markingImages];
+    const imageContent = allImages.map(img => ({
+        type: "image_url",
+        image_url: { url: `data:image/png;base64,${img}`, detail: "high" }
+    }));
+
+    const systemPrompt = `Extract all questions from this exam paper with their marking criteria.
+
+Output JSON:
+{
+  "questions": [
+    {
+      "number": string (e.g., "1", "1(a)", "2(b)"),
+      "type": "mcq" | "short" | "extended",
+      "prompt": string,
+      "maxPoints": number,
+      "markingGuide": {
+        "criteriaText": string,
+        "sampleAnswer": string,
+        "alsoAccept": string[]
+      },
+      "choices": string[],
+      "correctChoiceIndex": number | null
+    }
+  ]
+}
+
+RULES:
+- Preserve exact question numbering (1, 1(a), 1(b), 2, etc.)
+- Extract marking criteria from the rubric
+- Skip formula sheets and cover pages`;
+
+    try {
+        const response = await getClient().chat.completions.create({
+            model: "gpt-4o",
+            messages: [
+                { role: "system", content: systemPrompt },
+                { role: "user", content: [{ type: "text", text: "Extract all questions with rubric info." }, ...imageContent] }
+            ],
+            response_format: {
+                type: "json_schema",
+                json_schema: {
+                    name: "all_questions",
+                    schema: {
+                        type: "object",
+                        properties: {
+                            questions: {
+                                type: "array",
+                                items: {
+                                    type: "object",
+                                    properties: {
+                                        number: { type: "string" },
+                                        type: { type: "string", enum: ["mcq", "short", "extended"] },
+                                        prompt: { type: "string" },
+                                        maxPoints: { type: "number" },
+                                        markingGuide: {
+                                            type: "object",
+                                            properties: {
+                                                criteriaText: { type: "string" },
+                                                sampleAnswer: { type: "string" },
+                                                alsoAccept: { type: "array", items: { type: "string" } }
+                                            },
+                                            required: ["criteriaText", "sampleAnswer", "alsoAccept"]
+                                        },
+                                        choices: { type: "array", items: { type: "string" } },
+                                        correctChoiceIndex: { type: ["number", "null"] }
+                                    },
+                                    required: ["number", "type", "prompt", "maxPoints", "markingGuide", "choices", "correctChoiceIndex"]
+                                }
+                            }
+                        },
+                        required: ["questions"]
+                    }
+                }
+            },
+            temperature: 0,
+        });
+
+        const parsed = JSON.parse(response.choices[0].message.content);
+        const questions = (parsed.questions || []).map(q => ({
+            number: q.number || null,
+            type: ["mcq", "short", "extended"].includes(q.type) ? q.type : "short",
+            prompt: String(q.prompt || "").trim(),
+            rubric: "",
+            maxPoints: Number.isFinite(Number(q.maxPoints)) ? Number(q.maxPoints) : 1,
+            markingGuide: {
+                criteriaText: q.markingGuide?.criteriaText || "",
+                sampleAnswer: q.markingGuide?.sampleAnswer || "",
+                alsoAccept: Array.isArray(q.markingGuide?.alsoAccept) ? q.markingGuide.alsoAccept : []
+            },
+            choices: Array.isArray(q.choices) ? q.choices : [],
+            correctChoiceIndex: q.correctChoiceIndex ?? null
+        }));
+
+        return { title, subject, questions };
+    } catch (err) {
+        console.error("[Assessment Import] Single request failed:", err.message);
+        return { title, subject, questions: [] };
+    }
+}
+
+/**
+ * Parse question number for sorting
+ */
+function parseQuestionNumber(num) {
+    if (!num) return 9999;
+    const match = num.match(/^(\d+)/);
+    const mainNum = match ? parseInt(match[1]) : 9999;
+    const subMatch = num.match(/\(([a-z])\)/i);
+    const subOffset = subMatch ? (subMatch[1].toLowerCase().charCodeAt(0) - 96) * 0.01 : 0;
+    const subSubMatch = num.match(/\(([ivx]+)\)/i);
+    const subSubOffset = subSubMatch ? 0.001 : 0;
+    return mainNum + subOffset + subSubOffset;
 }
