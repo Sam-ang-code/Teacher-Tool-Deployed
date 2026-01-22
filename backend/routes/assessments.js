@@ -5,8 +5,7 @@ import multer from "multer";
 
 import Assessment from "../models/Assessment.js";
 import Submission from "../models/Submission.js";
-import { buildAssessmentFromText } from "../ai/assessmentImport.js";
-import pdfParse from "pdf-parse";
+import { buildAssessmentFromImages } from "../ai/pdfVision.js";
 
 // ✅ Auth (fix CJS->ESM mismatch by importing as ESM)
 import { requireAuth } from "./middleware.js";
@@ -71,28 +70,22 @@ router.post(
         return res.status(400).json({ error: "paper PDF is required" });
       }
 
-      // Extract text from PDFs using pdf-parse (more reliable than vision)
+      // Read PDFs as buffers for vision processing
       const paperBuf = await fs.readFile(paperFile.path);
-      const paperParsed = await pdfParse(paperBuf);
-      const paperText = paperParsed.text || "";
 
-      // Extract marking guidelines text if provided
-      let markingText = "";
+      let markingBuf = null;
       if (markingFile) {
-        const markingBuf = await fs.readFile(markingFile.path);
-        const markingParsed = await pdfParse(markingBuf);
-        markingText = markingParsed.text || "";
+        markingBuf = await fs.readFile(markingFile.path);
       }
 
-      console.log(`[Assessment Import] Paper: ${paperText.length} chars, Marking: ${markingText.length} chars`);
+      console.log(`[Assessment Import] Using single-request vision import`);
 
-      // Use text-based AI import
-      const aiAssessment = await buildAssessmentFromText({
-        title: title || "Imported exam",
-        subject,
-        paperText,
-        markingGuidelinesText: markingText,
-      });
+      // Use vision-based import (single request, no batching)
+      const aiAssessment = await buildAssessmentFromImages(
+        paperBuf,
+        markingBuf,
+        { title: title || "Imported exam", subject }
+      );
 
       if (!aiAssessment || !Array.isArray(aiAssessment.questions)) {
         return res
