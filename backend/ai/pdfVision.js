@@ -183,3 +183,166 @@ export function validateFileSize(size) {
         throw new Error(`File too large (${actualMB}MB). Maximum allowed is ${maxMB}MB.`);
     }
 }
+
+/**
+ * Build an assessment from PDF images using GPT-4o Vision.
+ * This preserves question structure (29(a), 29(b), etc.) that text extraction loses.
+ * 
+ * @param {Buffer} paperBuffer - The exam paper PDF buffer
+ * @param {Buffer|null} markingBuffer - The marking guidelines PDF buffer (optional)
+ * @param {Object} options - { title, subject }
+ * @returns {Promise<Object>} - { title, subject, questions: [...] }
+ */
+export async function buildAssessmentFromImages(paperBuffer, markingBuffer, options = {}) {
+    const { title = "Imported Exam", subject = "Unknown" } = options;
+
+    console.log("[Assessment Import] Converting PDF to images...");
+    const paperImages = await pdfToImages(paperBuffer);
+
+    let markingImages = [];
+    if (markingBuffer) {
+        markingImages = await pdfToImages(markingBuffer);
+    }
+
+    console.log(`[Assessment Import] Processing ${paperImages.length} exam pages + ${markingImages.length} marking pages`);
+
+    // Build image content for vision API
+    const imageContent = [];
+
+    // Add exam paper images
+    paperImages.forEach((img, i) => {
+        imageContent.push({
+            type: "image_url",
+            image_url: { url: `data:image/png;base64,${img}`, detail: "high" }
+        });
+    });
+
+    // Add marking guidelines images if provided
+    markingImages.forEach((img, i) => {
+        imageContent.push({
+            type: "image_url",
+            image_url: { url: `data:image/png;base64,${img}`, detail: "high" }
+        });
+    });
+
+    const systemPrompt = `You are extracting questions from an exam paper for an auto-marking system.
+
+CRITICAL: Preserve EXACT question numbers as they appear visually in the exam.
+
+Output JSON:
+{
+  "title": "${title}",
+  "subject": "${subject}",
+  "questions": [
+    {
+      "number": string (EXACT number from exam - e.g., "29(a)", "29(b)", "31", "1(i)", "1(ii)"),
+      "type": "mcq" | "short" | "extended",
+      "prompt": string,
+      "maxPoints": number,
+      "markingGuide": {
+        "criteriaText": string (from marking guidelines if provided),
+        "sampleAnswer": string,
+        "alsoAccept": string[]
+      },
+      "choices": string[] (for MCQ only),
+      "correctChoiceIndex": number | null (for MCQ: 0=A, 1=B, 2=C, 3=D)
+    }
+  ]
+}
+
+QUESTION NUMBER RULES:
+- "Question 29" with subsection "(a)" → "29(a)"
+- "Question 29" with subsection "(b)" → "29(b)"
+- "Question 31" (no subsections) → "31"
+- "1." with "(i)" → "1(i)"
+- NEVER renumber as 1, 2, 3, 4... - use EXACT numbers from exam
+
+OTHER RULES:
+- Extract maxPoints from marks shown (e.g., "(3 marks)" → 3)
+- If marking guidelines are provided, extract criteria for each question
+- For MCQ, identify all choices and the correct answer index`;
+
+    const response = await getClient().chat.completions.create({
+        model: "gpt-4o",
+        messages: [
+            { role: "system", content: systemPrompt },
+            {
+                role: "user",
+                content: [
+                    {
+                        type: "text",
+                        text: `Extract all questions from this exam. ${markingImages.length > 0 ? "Marking guidelines are also provided - extract criteria from them." : ""}`
+                    },
+                    ...imageContent
+                ]
+            }
+        ],
+        response_format: {
+            type: "json_schema",
+            json_schema: {
+                name: "assessment_vision_import",
+                schema: {
+                    type: "object",
+                    properties: {
+                        title: { type: "string" },
+                        subject: { type: "string" },
+                        questions: {
+                            type: "array",
+                            items: {
+                                type: "object",
+                                properties: {
+                                    number: { type: "string" },
+                                    type: { type: "string", enum: ["mcq", "short", "extended"] },
+                                    prompt: { type: "string" },
+                                    maxPoints: { type: "number" },
+                                    markingGuide: {
+                                        type: "object",
+                                        properties: {
+                                            criteriaText: { type: "string" },
+                                            sampleAnswer: { type: "string" },
+                                            alsoAccept: { type: "array", items: { type: "string" } }
+                                        },
+                                        required: ["criteriaText", "sampleAnswer", "alsoAccept"]
+                                    },
+                                    choices: { type: "array", items: { type: "string" } },
+                                    correctChoiceIndex: { type: ["number", "null"] }
+                                },
+                                required: ["number", "type", "prompt", "maxPoints", "markingGuide", "choices", "correctChoiceIndex"]
+                            }
+                        }
+                    },
+                    required: ["title", "subject", "questions"]
+                }
+            }
+        },
+        temperature: 0,
+    });
+
+    const content = response.choices[0].message.content;
+    const parsed = JSON.parse(content);
+
+    console.log(`[Assessment Import] Extracted ${parsed.questions?.length || 0} questions`);
+
+    // Sanitize output
+    if (!parsed.title) parsed.title = title;
+    if (!parsed.subject) parsed.subject = subject;
+    if (!Array.isArray(parsed.questions)) parsed.questions = [];
+
+    // Normalize questions
+    parsed.questions = parsed.questions.map(q => ({
+        number: q.number || null,
+        type: ["mcq", "short", "extended"].includes(q.type) ? q.type : "short",
+        prompt: String(q.prompt || "").trim(),
+        rubric: "", // legacy field
+        maxPoints: Number.isFinite(Number(q.maxPoints)) ? Number(q.maxPoints) : 1,
+        markingGuide: {
+            criteriaText: q.markingGuide?.criteriaText || "",
+            sampleAnswer: q.markingGuide?.sampleAnswer || "",
+            alsoAccept: Array.isArray(q.markingGuide?.alsoAccept) ? q.markingGuide.alsoAccept : []
+        },
+        choices: Array.isArray(q.choices) ? q.choices : [],
+        correctChoiceIndex: q.correctChoiceIndex ?? null
+    }));
+
+    return parsed;
+}

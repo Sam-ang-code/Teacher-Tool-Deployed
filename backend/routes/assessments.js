@@ -6,9 +6,7 @@ import multer from "multer";
 import Assessment from "../models/Assessment.js";
 import Submission from "../models/Submission.js";
 import { buildAssessmentFromText } from "../ai/assessmentImport.js";
-
-// ✅ PDF text extraction
-import pdfParse from "pdf-parse";
+import { buildAssessmentFromImages } from "../ai/pdfVision.js";
 
 // ✅ Auth (fix CJS->ESM mismatch by importing as ESM)
 import { requireAuth } from "./middleware.js";
@@ -73,25 +71,21 @@ router.post(
         return res.status(400).json({ error: "paper PDF is required" });
       }
 
-      // Parse exam paper
+      // Read PDF files as buffers
       const paperBuf = await fs.readFile(paperFile.path);
-      const paperParsed = await pdfParse(paperBuf);
-      const paperText = paperParsed.text || "";
 
-      // Parse marking guidelines (optional)
-      let markingText = "";
+      // Read marking guidelines if provided
+      let markingBuf = null;
       if (markingFile) {
-        const mgBuf = await fs.readFile(markingFile.path);
-        const mgParsed = await pdfParse(mgBuf);
-        markingText = mgParsed.text || "";
+        markingBuf = await fs.readFile(markingFile.path);
       }
 
-      const aiAssessment = await buildAssessmentFromText({
-        title: title || "Imported exam",
-        subject,
-        paperText,
-        markingGuidelinesText: markingText,
-      });
+      // Use vision-based import for accurate question structure
+      const aiAssessment = await buildAssessmentFromImages(
+        paperBuf,
+        markingBuf,
+        { title: title || "Imported exam", subject }
+      );
 
       if (!aiAssessment || !Array.isArray(aiAssessment.questions)) {
         return res
