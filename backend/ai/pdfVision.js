@@ -57,150 +57,117 @@ export async function extractStudentAnswers(pdfBuffer, assessment) {
         throw new Error("No pages found in the PDF.");
     }
 
-    const questionPrompts = assessment.questions
-        .map((q, i) => {
-            const label = q.label || `Q${i + 1}`;
-            return `${label}: ${q.prompt}`;
-        })
+    const numQuestions = assessment.questions.length;
+
+    // Build question list for context
+    const questionList = assessment.questions
+        .map((q, i) => `Question ${i + 1}: ${q.prompt}`)
         .join("\n");
 
-    const systemPrompt = `
-You are an expert teacher's assistant specialized in reading student answer sheets.
+    const systemPrompt = `You are an expert teacher's assistant specialized in reading student answer sheets.
 
 TASK:
-Extract the student's answers for each question from the provided pages.
-The questions are listed below. Match the student's written answers to each question.
+Extract all student answers from the provided PDF pages.
+The assessment has exactly ${numQuestions} questions. Return exactly ${numQuestions} answers.
 
-QUESTIONS:
-${questionPrompts}
+QUESTIONS FOR REFERENCE:
+${questionList}
 
-RULES:
-- Handle handwriting carefully: transcribe as accurately as possible, even if messy.
-- Use context clues to interpret difficult words.
-- If a question appears to be unanswered, use an empty string.
-- Return ONLY the extracted text for each answer.
-- For math/formulas, describe them in text form (e.g., "x squared plus 2x equals 5").
+CRITICAL INSTRUCTIONS:
+1. Read the student's answers IN ORDER as they appear in the document (Q1 first, then Q2, etc.)
+2. Return an array of exactly ${numQuestions} strings - one answer per question
+3. The FIRST element in the array = answer to Question 1
+4. The SECOND element = answer to Question 2
+5. And so on...
+6. If a question is UNANSWERED or BLANK, use an empty string "" for that position
+7. DO NOT skip any questions - always return exactly ${numQuestions} elements
+8. Transcribe handwriting as accurately as possible
+9. For math/formulas, describe in text form
 
-**CRITICAL - INDEXING:**
-- Use 0-based indexing for questionIndex (first question = 0, second question = 1, etc.)
-- For example, if the question is labeled "Q1:", use questionIndex: 0
-- For "Q2:", use questionIndex: 1
-- And so on...
-- You MUST extract answers for ALL questions, even if the student left some blank (use empty string).
-`;
+EXAMPLE for 3 questions where Q2 is blank:
+["answer for Q1", "", "answer for Q3"]`;
 
-    // Process in batches if many pages
-    const allAnswers = new Array(assessment.questions.length).fill("");
+    // Combine all images for a single request (or batch if too many)
+    const imageContent = images.slice(0, PAGES_PER_BATCH).map(img => ({
+        type: "image_url",
+        image_url: {
+            url: `data:image/png;base64,${img}`,
+            detail: "high"
+        }
+    }));
 
-    for (let batchStart = 0; batchStart < images.length; batchStart += PAGES_PER_BATCH) {
-        const batchImages = images.slice(batchStart, batchStart + PAGES_PER_BATCH);
+    console.log(`[PDF Extraction] Processing ${images.length} page(s) for ${numQuestions} questions`);
 
-        const imageContent = batchImages.map(img => ({
-            type: "image_url",
-            image_url: {
-                url: `data:image/png;base64,${img}`,
-                detail: "high"
+    const response = await getClient().chat.completions.create({
+        model: "gpt-4o",
+        messages: [
+            { role: "system", content: systemPrompt },
+            {
+                role: "user",
+                content: [
+                    {
+                        type: "text",
+                        text: `Extract all ${numQuestions} student answers from this document. Return exactly ${numQuestions} answers in order.`
+                    },
+                    ...imageContent
+                ]
             }
-        }));
-
-        const batchNum = Math.floor(batchStart / PAGES_PER_BATCH) + 1;
-        const totalBatches = Math.ceil(images.length / PAGES_PER_BATCH);
-
-        const response = await getClient().chat.completions.create({
-            model: "gpt-4o",
-            messages: [
-                { role: "system", content: systemPrompt },
-                {
-                    role: "user",
-                    content: [
-                        {
-                            type: "text",
-                            text: `Pages ${batchStart + 1}-${Math.min(batchStart + PAGES_PER_BATCH, images.length)} of ${images.length}. Extract answers for all questions visible on these pages.`
-                        },
-                        ...imageContent
-                    ]
-                }
-            ],
-            response_format: {
-                type: "json_schema",
-                json_schema: {
-                    name: "answer_extraction",
-                    schema: {
-                        type: "object",
-                        properties: {
-                            answers: {
-                                type: "array",
-                                items: {
-                                    type: "object",
-                                    properties: {
-                                        questionIndex: { type: "number" },
-                                        extractedText: { type: "string" }
-                                    },
-                                    required: ["questionIndex", "extractedText"],
-                                    additionalProperties: false
-                                }
-                            }
-                        },
-                        required: ["answers"],
-                        additionalProperties: false
-                    }
-                }
-            },
-            temperature: 0,
-        });
-
-        const content = response.choices[0].message.content;
-        try {
-            const parsed = JSON.parse(content);
-
-            // Merge batch answers into allAnswers
-            for (const ans of parsed.answers || []) {
-                let idx = ans.questionIndex;
-
-                // Safety check: Handle both 0-based and 1-based indexing
-                // If AI returns 1-based (1, 2, 3...), convert to 0-based (0, 1, 2...)
-                if (idx >= 1 && idx <= assessment.questions.length && allAnswers[idx - 1] !== undefined) {
-                    // Likely 1-based indexing - convert to 0-based
-                    console.warn(`[PDF Extraction] Converting 1-based questionIndex ${idx} to 0-based ${idx - 1}`);
-                    idx = idx - 1;
-                }
-
-                // Validate index range
-                if (idx < 0 || idx >= allAnswers.length) {
-                    console.error(`[PDF Extraction] Invalid questionIndex ${ans.questionIndex} (valid range: 0-${allAnswers.length - 1}). Skipping this answer.`);
-                    continue;
-                }
-
-                // Safety: Check for out-of-bounds
-                if (!allAnswers.hasOwnProperty(idx)) {
-                    console.error(`[PDF Extraction] Index ${idx} out of bounds for allAnswers array. Skipping.`);
-                    continue;
-                }
-
-                // Merge answer (append if multi-page)
-                if (allAnswers[idx] && allAnswers[idx].trim()) {
-                    allAnswers[idx] += "\n" + ans.extractedText;
-                } else {
-                    allAnswers[idx] = ans.extractedText;
+        ],
+        response_format: {
+            type: "json_schema",
+            json_schema: {
+                name: "sequential_answers",
+                schema: {
+                    type: "object",
+                    properties: {
+                        answers: {
+                            type: "array",
+                            items: { type: "string" },
+                            description: `Array of exactly ${numQuestions} answer strings in order (Q1 to Q${numQuestions})`
+                        }
+                    },
+                    required: ["answers"],
+                    additionalProperties: false
                 }
             }
-        } catch (parseErr) {
-            console.error(`Batch ${batchNum}/${totalBatches} parse error:`, parseErr);
-            // Continue to next batch
+        },
+        temperature: 0,
+    });
+
+    const content = response.choices[0].message.content;
+    let extractedAnswers = [];
+
+    try {
+        const parsed = JSON.parse(content);
+        extractedAnswers = parsed.answers || [];
+        console.log(`[PDF Extraction] AI returned ${extractedAnswers.length} answers`);
+    } catch (parseErr) {
+        console.error("[PDF Extraction] Failed to parse AI response:", parseErr);
+        throw new Error("Failed to parse extracted answers from PDF.");
+    }
+
+    // SAFETY: Ensure we have exactly numQuestions answers
+    const finalAnswers = new Array(numQuestions).fill("");
+
+    for (let i = 0; i < numQuestions; i++) {
+        if (i < extractedAnswers.length && extractedAnswers[i]) {
+            finalAnswers[i] = extractedAnswers[i];
+        }
+        // Log status
+        if (!finalAnswers[i] || !finalAnswers[i].trim()) {
+            console.warn(`[PDF Extraction] Question ${i + 1} is blank or unanswered`);
         }
     }
 
-    // Final safety check: Log any missing answers
-    allAnswers.forEach((answer, idx) => {
-        if (!answer || !answer.trim()) {
-            console.warn(`[PDF Extraction] Question ${idx + 1} (index ${idx}) has no answer extracted`);
-        }
-    });
+    // Warn if AI returned wrong count
+    if (extractedAnswers.length !== numQuestions) {
+        console.warn(`[PDF Extraction] Expected ${numQuestions} answers but got ${extractedAnswers.length}. Padded/truncated to match.`);
+    }
 
     return {
-        answers: allAnswers,
+        answers: finalAnswers,
         pageCount: images.length,
-        anyFilled: allAnswers.some(a => (a || "").trim().length > 0)
+        anyFilled: finalAnswers.some(a => (a || "").trim().length > 0)
     };
 }
 
