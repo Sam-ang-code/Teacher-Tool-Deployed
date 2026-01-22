@@ -33,7 +33,7 @@ You are given:
 - the exam paper text
 - the official marking guidelines text (rubric)
 
-IMPORTANT: Extract marking criteria from the rubric for EACH question.
+CRITICAL: Preserve the EXACT question numbers from the original exam paper.
 
 Output JSON:
 {
@@ -41,32 +41,42 @@ Output JSON:
   "subject": string,
   "questions": [
     {
-      "number": string | null (e.g., "1", "1(a)", "2(b)", "11(b)" - preserve subsection format exactly),
+      "number": string (MUST match the original question number exactly - see examples below),
       "type": "mcq" | "short" | "extended",
       "prompt": string (the question text),
       "rubric": string (brief marking notes for legacy support),
       "maxPoints": number,
       "markingGuide": {
-        "criteriaText": string (detailed marking criteria from rubric - what earns marks),
-        "sampleAnswer": string (model/sample answer if provided in marking guidelines),
-        "alsoAccept": string[] (alternative acceptable answers or synonyms from rubric)
+        "criteriaText": string (detailed marking criteria from rubric),
+        "sampleAnswer": string (model answer if provided),
+        "alsoAccept": string[] (alternative acceptable answers)
       },
-      "choices": string[] (for MCQ only - the answer options A, B, C, D),
-      "correctChoiceIndex": number | null (for MCQ - 0-based index: A=0, B=1, C=2, D=3)
+      "choices": string[] (for MCQ only),
+      "correctChoiceIndex": number | null (for MCQ - 0-based: A=0, B=1, C=2, D=3)
     }
   ]
 }
 
+CRITICAL - Question Number Format:
+- Copy the question number EXACTLY as it appears in the exam paper
+- Examples:
+  * "Question 29" with part "(a)" → number: "29(a)"
+  * "Question 29" with part "(b)" → number: "29(b)"  
+  * "Question 31" (no parts) → number: "31"
+  * "Q1" with "(i)" → number: "1(i)"
+  * "1." with "(a)" → number: "1(a)"
+- DO NOT renumber sequentially (1, 2, 3, 4...)
+- DO NOT drop the parent question number
+
 Rules for markingGuide:
-- criteriaText: Extract specific marking criteria from the rubric (e.g., "1 mark for technique, 1 mark for effect")
-- sampleAnswer: Include model answer if rubric provides one, otherwise use empty string
-- alsoAccept: List alternative acceptable answers mentioned in rubric (e.g., synonyms, variations)
+- criteriaText: Extract specific marking criteria from the rubric
+- sampleAnswer: Include model answer if rubric provides one
+- alsoAccept: List alternative acceptable answers
 
 Rules for questions:
-- "number" should preserve format exactly like "1(a)", "2(f)", "Q3", "11(b)"
 - maxPoints should match official marks from the paper
-- For MCQ: extract all choices and identify correct answer index (0=A, 1=B, 2=C, 3=D)
-- If information is unknown, use null or empty string (do not invent)
+- For MCQ: extract all choices and identify correct answer index
+- If information is unknown, use null or empty string
 - Respond with VALID JSON only.
 `;
 
