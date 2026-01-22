@@ -1,7 +1,14 @@
 // backend/ai/assessmentImport.js
 import OpenAI from "openai";
 
-const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+// Lazy-initialized OpenAI client
+let client = null;
+function getClient() {
+  if (!client) {
+    client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+  }
+  return client;
+}
 
 /**
  * Build an Assessment-like object from raw exam + marking guideline text.
@@ -24,47 +31,44 @@ You are converting an exam into structured JSON for an auto-marking system.
 
 You are given:
 - the exam paper text
-- the official marking guidelines text
+- the official marking guidelines text (rubric)
 
-IMPORTANT: Some exams have OPTIONAL QUESTIONS where students choose ONE from a set.
-Example: "Attempt ONE question from Questions 1(a)–1(g)".
-You MUST preserve this structure.
+IMPORTANT: Extract marking criteria from the rubric for EACH question.
 
 Output JSON:
 {
   "title": string,
   "subject": string,
-  "choiceGroups": [
-    { "key": string, "title": string, "requiredCount": number }
-  ],
   "questions": [
     {
-      "label": string | null,
-      "sectionKey": string | null,
-      "choiceGroupKey": string | null,
-      "isChoiceOption": boolean,
+      "number": string | null (e.g., "1", "1(a)", "2(b)", "11(b)" - preserve subsection format exactly),
       "type": "mcq" | "short" | "extended",
-      "prompt": string,
-      "rubric": string | null,
+      "prompt": string (the question text),
+      "rubric": string (brief marking notes for legacy support),
       "maxPoints": number,
-      "choices": string[] | [],
-      "correctChoiceIndex": number | null
+      "markingGuide": {
+        "criteriaText": string (detailed marking criteria from rubric - what earns marks),
+        "sampleAnswer": string (model/sample answer if provided in marking guidelines),
+        "alsoAccept": string[] (alternative acceptable answers or synonyms from rubric)
+      },
+      "choices": string[] (for MCQ only - the answer options A, B, C, D),
+      "correctChoiceIndex": number | null (for MCQ - 0-based index: A=0, B=1, C=2, D=3)
     }
   ]
 }
 
-Rules:
-- Use only information that is clearly in the paper or marking guidelines.
-- If the paper indicates students must choose 1 from a set, create a choiceGroups entry.
-- All questions in that set must share the same choiceGroupKey, and set isChoiceOption=true.
-- Required questions (eg “Attempt Question 3”) should have choiceGroupKey=null and isChoiceOption=false.
-- "label" should be like "1(a)", "2(f)", "3" if available.
-- "sectionKey" should be "I", "II", "III" when possible.
-- maxPoints should match official marks when possible.
-- If unknown, use null (do not invent).
+Rules for markingGuide:
+- criteriaText: Extract specific marking criteria from the rubric (e.g., "1 mark for technique, 1 mark for effect")
+- sampleAnswer: Include model answer if rubric provides one, otherwise use empty string
+- alsoAccept: List alternative acceptable answers mentioned in rubric (e.g., synonyms, variations)
+
+Rules for questions:
+- "number" should preserve format exactly like "1(a)", "2(f)", "Q3", "11(b)"
+- maxPoints should match official marks from the paper
+- For MCQ: extract all choices and identify correct answer index (0=A, 1=B, 2=C, 3=D)
+- If information is unknown, use null or empty string (do not invent)
 - Respond with VALID JSON only.
 `;
-
 
   const userPrompt = `
 Title: ${title}
@@ -73,11 +77,11 @@ Subject: ${subject || "Unknown"}
 === EXAM PAPER TEXT ===
 ${paperText}
 
-=== MARKING GUIDELINES TEXT (may be empty) ===
+=== MARKING GUIDELINES TEXT (rubric - extract criteria from here) ===
 ${markingGuidelinesText || "None provided."}
 `.trim();
 
-  const completion = await client.chat.completions.create({
+  const completion = await getClient().chat.completions.create({
     model: "gpt-4o-mini",
     temperature: 0,
     messages: [
