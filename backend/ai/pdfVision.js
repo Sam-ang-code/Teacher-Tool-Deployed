@@ -214,16 +214,17 @@ async function processBatch(images, batchIndex, totalBatches, title, subject) {
         image_url: { url: `data:image/png;base64,${img}`, detail: "high" }
     }));
 
-    const systemPrompt = `You are extracting questions from an exam paper.
+    const systemPrompt = `You are extracting questions from an exam paper for an auto-marking system.
 This is batch ${batchIndex + 1} of ${totalBatches} - extract ONLY questions visible on these pages.
 
-CRITICAL: Preserve EXACT question numbers as they appear.
+MOST IMPORTANT: Look at the QUESTION NUMBERS as printed on the exam paper itself.
+DO NOT renumber questions. Copy the EXACT number format from the paper.
 
 Output JSON:
 {
   "questions": [
     {
-      "number": string (EXACT - e.g., "29(a)", "29(b)", "31"),
+      "number": string (EXACT number from paper - see examples below),
       "type": "mcq" | "short" | "extended",
       "prompt": string,
       "maxPoints": number,
@@ -234,10 +235,20 @@ Output JSON:
   ]
 }
 
-RULES:
-- "Question 29" + "(a)" → "29(a)"
-- NEVER renumber as 1, 2, 3... - use EXACT numbers
-- Extract maxPoints from marks shown`;
+QUESTION NUMBER EXAMPLES - Copy EXACTLY as printed:
+- If paper shows "Question 1" with parts "(a)", "(b)", "(c)" → "1(a)", "1(b)", "1(c)"
+- If paper shows "Q29" with "(a)(i)", "(a)(ii)" → "29(a)(i)", "29(a)(ii)"
+- If paper shows "31." with no parts →  "31"
+- If paper shows "2 (a)" → "2(a)"
+- If paper shows "Section B, Question 5(a)" → "5(a)"
+
+WRONG (do not do this):
+- DON'T number as "1", "2", "3", "4"... for subsections
+- DON'T use "49", "50" for questions that are actually "29(a)", "29(b)"
+- DON'T invent your own numbering system
+
+Extract maxPoints from marks shown (e.g., "(3 marks)" → 3).`;
+
 
     try {
         const response = await getClient().chat.completions.create({
