@@ -5,7 +5,7 @@ import multer from "multer";
 
 import Assessment from "../models/Assessment.js";
 import Submission from "../models/Submission.js";
-import { buildAssessmentFromImages } from "../ai/pdfVision.js";
+import { buildAssessmentSmart } from "../ai/pdfTextParser.js";
 
 // ✅ Auth (fix CJS->ESM mismatch by importing as ESM)
 import { requireAuth } from "./middleware.js";
@@ -78,10 +78,10 @@ router.post(
         markingBuf = await fs.readFile(markingFile.path);
       }
 
-      console.log(`[Assessment Import] Using Robust Parallel Vision Import (Smart Batching)`);
+      console.log(`[Assessment Import] Using Smart Text-Based Import`);
 
-      // Use vision-based import (single request, no batching)
-      const aiAssessment = await buildAssessmentFromImages(
+      // Use smart text-based import (falls back to vision for scanned PDFs)
+      const aiAssessment = await buildAssessmentSmart(
         paperBuf,
         markingBuf,
         { title: title || "Imported exam", subject }

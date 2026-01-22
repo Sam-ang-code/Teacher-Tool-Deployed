@@ -1,10 +1,14 @@
 import OpenAI from "openai";
-import dotenv from "dotenv";
 import { pdf } from "pdf-to-img";
 
-dotenv.config();
-
-const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+// Lazy-initialized OpenAI client
+let client = null;
+function getClient() {
+    if (!client) {
+        client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+    }
+    return client;
+}
 
 /**
  * Process a student paper (image or PDF).
@@ -78,7 +82,7 @@ RULES:
         throw new Error("No pages or images found in the uploaded file.");
     }
 
-    const response = await client.chat.completions.create({
+    const response = await getClient().chat.completions.create({
         model: "gpt-4o",
         messages: [
             {

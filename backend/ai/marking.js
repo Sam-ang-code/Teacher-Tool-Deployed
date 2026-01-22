@@ -1,10 +1,14 @@
 // backend/ai/marking.js
-import dotenv from "dotenv";
-dotenv.config();
-
 import OpenAI from "openai";
 
-const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+// Lazy-initialized OpenAI client
+let client = null;
+function getClient() {
+  if (!client) {
+    client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+  }
+  return client;
+}
 
 function extractFirstJsonObject(text) {
   if (!text) throw new Error("Empty model response");
@@ -106,7 +110,7 @@ Rules for fields:
 - missingInfo: include items like "criteria missing", "sample answer missing", "alsoAccept missing", "legacy rubric missing"
 `.trim();
 
-  const completion = await client.chat.completions.create({
+  const completion = await getClient().chat.completions.create({
     model: "gpt-4o-mini",
     messages: [{ role: "user", content: prompt }],
     temperature: 0,
