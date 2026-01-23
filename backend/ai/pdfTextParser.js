@@ -164,48 +164,79 @@ function extractMarkingForQuestions(markingText, questionNumbers) {
 async function parseQuestionChunk(paperChunk, markingChunk, expectedQuestions) {
     const systemPrompt = `You are converting an exam paper into structured JSON for an auto-marking system.
 
-CRITICAL RULES:
-1. PRESERVE EXACT QUESTION NUMBERS from the original paper (e.g., "29(a)", "29(b)", NOT "1", "2")
-2. SEPARATE SUBSECTIONS into individual questions:
-   - "Question 29" with parts (a) and (b) → TWO entries: "29(a)" and "29(b)"
-   - "Question 1(i)" and "1(ii)" → TWO entries: "1(i)" and "1(ii)"
-3. For EACH question, extract the SPECIFIC rubric/marking criteria from the marking guidelines
-4. If NO rubric exists for a question, create reasonable grading criteria based on question type:
-   - MCQ: "Award 1 mark for correct answer: [A/B/C/D]"
-   - Short: List expected keywords or concepts
-   - Extended: Structure, evidence, comprehensiveness criteria
+STEP 1: IDENTIFY MAIN QUESTIONS
+Look for patterns like:
+- "Question 25 (6 marks)" → Main question 25
+- "Question 26" → Main question 26
+- "Q25" or "25." → Main question 25
+
+STEP 2: FIND SUBSECTIONS UNDER EACH MAIN QUESTION
+After finding a main question, look for ALL subsections BEFORE the next main question:
+- (a), (b), (c), (d)... → Subsections
+- (i), (ii), (iii)... → Sub-subsections
+- Part a, Part b... → Subsections
+
+STEP 3: CONSTRUCT LABELS
+CRITICAL: Each subsection's label MUST include the parent question number!
+- "Question 25" with "(a)" → label: "25(a)"
+- "Question 25" with "(b)" → label: "25(b)"  
+- "Question 26" with "(a)(i)" → label: "26(a)(i)"
+- "Question 27" (no subsections) → label: "27"
+
+WRONG: Numbering subsections as "1", "2", "3"... or "(a)", "(b)"... without the parent number
+CORRECT: "25(a)", "25(b)", "26(a)", "26(b)", "27"
+
+EXAMPLE INPUT:
+"""
+Question 25 (6 marks)
+(a) Show that d/dx(sin x - x cos x) = x sin x.  [2 marks]
+(b) Hence, find the value of ∫ x sin x dx.  [2 marks]
+Question 26 (4 marks)
+(a) Find the derivative of f(x).  [2 marks]
+(b) Solve for x.  [2 marks]
+"""
+
+CORRECT OUTPUT:
+- label: "25(a)", prompt: "Show that d/dx(sin x - x cos x) = x sin x.", maxPoints: 2
+- label: "25(b)", prompt: "Hence, find the value of ∫ x sin x dx.", maxPoints: 2
+- label: "26(a)", prompt: "Find the derivative of f(x).", maxPoints: 2
+- label: "26(b)", prompt: "Solve for x.", maxPoints: 2
 
 QUESTION TYPES:
-- "mcq": Multiple choice with distinct options (A, B, C, D)
-- "short": 1-2 sentence answers, typically 1-3 marks
-- "extended": Long responses, essays, calculations, typically 4+ marks
+- "mcq": Multiple choice with options A, B, C, D
+- "short": 1-3 marks, short answers
+- "extended": 4+ marks, long responses, essays, multi-step calculations
+
+MARKING GUIDE:
+- Extract specific criteria from marking guidelines for EACH question
+- If no rubric provided, generate reasonable grading criteria
 
 OUTPUT JSON FORMAT:
 {
   "questions": [
     {
-      "label": "29(a)",
-      "type": "short" | "mcq" | "extended",
-      "prompt": "Full question text including any context",
-      "maxPoints": number,
+      "label": "25(a)",
+      "type": "short",
+      "prompt": "Full question text",
+      "maxPoints": 2,
       "markingGuide": {
-        "criteriaText": "Specific marking criteria for THIS question only",
-        "sampleAnswer": "Model answer if provided in marking guide",
-        "alsoAccept": ["Alternative acceptable answer 1", "Alternative 2"]
+        "criteriaText": "Specific marking criteria",
+        "sampleAnswer": "Model answer if available",
+        "alsoAccept": ["Alternative answers"]
       },
-      "choices": ["A. ...", "B. ...", "C. ...", "D. ..."],
-      "correctChoiceIndex": 0
+      "choices": [],
+      "correctChoiceIndex": null
     }
   ]
-}
-
-IMPORTANT:
-- "choices" and "correctChoiceIndex" only for MCQ type
-- "criteriaText" should be DETAILED and SPECIFIC to the question
-- If marking guidelines give points breakdown, include it in criteriaText`;
+}`;
 
     const userPrompt = `Extract all questions from this exam paper section.
-Expected question numbers: ${expectedQuestions.join(", ")}
+Expected main question numbers in this section: ${expectedQuestions.join(", ")}
+
+REMEMBER: 
+- If you see "(a)" or "(b)" after "Question 25", the labels should be "25(a)" and "25(b)"
+- Do NOT use sequential numbers like "1", "2", "3" for subsections
+- Do NOT drop the parent question number
 
 === EXAM PAPER TEXT ===
 ${paperChunk}
@@ -339,8 +370,8 @@ function romanToInt(str) {
 }
 
 /**
- * Main entry point: Build assessment from PDF buffers using text extraction
- * Falls back to vision-based parsing if text extraction fails
+ * Main entry point: Build assessment from PDF buffers using GPT-4o Vision
+ * Vision-first approach for maximum accuracy with math, diagrams, and complex layouts
  * 
  * @param {Buffer} paperBuffer - Exam paper PDF buffer
  * @param {Buffer|null} markingBuffer - Marking guidelines PDF buffer (optional)
@@ -348,59 +379,15 @@ function romanToInt(str) {
  * @returns {Promise<{title: string, subject: string, questions: Array}>}
  */
 export async function buildAssessmentSmart(paperBuffer, markingBuffer, options = {}) {
-    const { title = "Imported Exam", subject = "Unknown" } = options;
+    console.log("[Assessment Import] Using Vision-First Import (GPT-4o)");
 
-    console.log("[Assessment Import] Extracting text from PDFs...");
-
-    // Extract text from PDFs
-    const paperText = await extractPdfText(paperBuffer);
-    let markingText = "";
-    if (markingBuffer) {
-        markingText = await extractPdfText(markingBuffer);
-    }
-
-    console.log(`[Assessment Import] Paper: ${paperText.length} chars, Marking: ${markingText.length} chars`);
-
-    // Check if PDF is likely scanned (image-only)
-    if (isLikelyScannedPdf(paperText)) {
-        console.log("[Assessment Import] PDF appears to be scanned/image-only. Falling back to vision...");
-
-        // Dynamic import to avoid circular dependency
-        const { buildAssessmentFromImages } = await import("./pdfVision.js");
-        return buildAssessmentFromImages(paperBuffer, markingBuffer, options);
-    }
-
-    console.log("[Assessment Import] Using text-based chunked parsing");
-
-    // Split into chunks
-    const chunks = splitIntoQuestionChunks(paperText, markingText);
-    console.log(`[Assessment Import] Processing ${chunks.length} question chunks...`);
-
-    // Process chunks (can be parallelized with concurrency limit)
-    const allQuestions = [];
-    for (let i = 0; i < chunks.length; i++) {
-        const chunk = chunks[i];
-        console.log(`[Assessment Import] Chunk ${i + 1}/${chunks.length}: Questions ${chunk.questionNumbers.join(", ")}`);
-
-        const questions = await parseQuestionChunk(
-            chunk.paperChunk,
-            chunk.markingChunk,
-            chunk.questionNumbers
-        );
-
-        allQuestions.push(...questions);
-    }
-
-    // Sort questions naturally
-    const sortedQuestions = sortQuestionsNaturally(allQuestions);
-
-    console.log(`[Assessment Import] Merged ${sortedQuestions.length} total questions`);
-
-    return {
-        title,
-        subject,
-        questions: sortedQuestions
-    };
+    // Use vision-based processing for maximum accuracy
+    // pdfVision.js already handles:
+    // - Chunked page processing (batches of 4 pages for structure scan)
+    // - Parallel extraction with concurrency limit of 3
+    // - Proper question numbering (1, 1a, 1b, 2, 2a, etc.)
+    const { buildAssessmentFromImages } = await import("./pdfVision.js");
+    return buildAssessmentFromImages(paperBuffer, markingBuffer, options);
 }
 
 // Export for testing

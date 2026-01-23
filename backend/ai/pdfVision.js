@@ -182,31 +182,54 @@ async function extractQuestionGroup(group, markingImages) {
         image_url: { url: `data:image/png;base64,${img}`, detail: "high" } // High detail for extraction
     }));
 
-    const systemPrompt = `You are extracting Question ${group.mainNumber} and ALL its parts from an exam.
+    const systemPrompt = `You are extracting Question ${group.mainNumber} and ALL its parts from an exam paper.
 
-TASK: Extract Question ${group.mainNumber} and sub-parts (a), (b), etc.
-Also extract marking criteria from the provided marking scheme images.
+TASK: Extract Question ${group.mainNumber} and all sub-parts from the provided images.
 
-CRITICAL:
-- Preserve proper numbering: "${group.mainNumber}", "${group.mainNumber}(a)", "${group.mainNumber}(b)"
-- For MCQs: Extract "choices" array and "correctChoiceIndex" (0=A, 1=B, 2=C, 3=D).
-- rubric: extract criteriaText, sampleAnswer, alsoAccept.
+CRITICAL NUMBERING RULES:
+- Main question: "${group.mainNumber}"
+- Subsections use parent number: "${group.mainNumber}a", "${group.mainNumber}b", "${group.mainNumber}c"
+- Sub-subsections: "${group.mainNumber}a(i)", "${group.mainNumber}a(ii)"
+- NEVER use sequential "1, 2, 3" for subsections - they must include parent number!
+
+WRONG: "1", "2", "3" for subsections of Question ${group.mainNumber}
+CORRECT: "${group.mainNumber}a", "${group.mainNumber}b", "${group.mainNumber}c"
+
+QUESTION TYPE DETECTION:
+- "mcq": Has options A, B, C, D or similar multiple choices. Extract choices array.
+- "short": 1-3 marks, requires brief answer (word, phrase, short sentence, calculation result)
+- "extended": 4+ marks, requires detailed response, essay, multi-step proof, or explanation
+
+For MCQs:
+- Extract "choices" as array: ["Option A text", "Option B text", "Option C text", "Option D text"]
+- Set "correctChoiceIndex": 0 for A, 1 for B, 2 for C, 3 for D (if answer is in marking scheme)
+
+MARKING GUIDE EXTRACTION:
+- Extract criteria from the marking scheme images provided
+- Include point allocation (e.g., "1 mark for method, 1 mark for correct answer")
+- Include sample/model answers when available
+- Include alternative acceptable answers in "alsoAccept" array
+
+MATH & EQUATIONS:
+- Preserve mathematical notation as clearly as possible
+- Use standard notation: x², √, ∫, π, ≤, ≥, ≠
+- For fractions, use format like "3/4" or "\\frac{3}{4}"
 
 Output JSON:
 {
   "questions": [
     {
-      "number": string,
+      "number": "${group.mainNumber}a",
       "type": "mcq" | "short" | "extended",
-      "prompt": string,
+      "prompt": "Full question text including any context",
       "maxPoints": number,
       "markingGuide": {
-        "criteriaText": string,
-        "sampleAnswer": string,
-        "alsoAccept": string[]
+        "criteriaText": "How to award marks",
+        "sampleAnswer": "Model answer",
+        "alsoAccept": ["Alternative answer 1", "Alternative answer 2"]
       },
-      "choices": string[],
-      "correctChoiceIndex": number | null
+      "choices": ["A option", "B option", "C option", "D option"],
+      "correctChoiceIndex": 0 | 1 | 2 | 3 | null
     }
   ]
 }`;
@@ -280,10 +303,21 @@ async function processSingleRequest(paperImages, markingImages, title, subject) 
         image_url: { url: `data:image/png;base64,${img}`, detail: "auto" }
     }));
 
-    const systemPrompt = `Extract ALL questions from this exam.
-Preserve exact numbering (1, 1(a), 29(a)).
-Extract MCQs with choices and correctChoiceIndex.
-Extract marking criteria.`;
+    const systemPrompt = `Extract ALL questions from this exam paper with sub-parts.
+
+CRITICAL NUMBERING:
+- Main questions: "1", "2", "3"
+- Subsections include parent: "1a", "1b", "2a", "2b"
+- NEVER use "1", "2", "3" for subsections - use "1a", "1b" format
+
+QUESTION TYPES:
+- "mcq": Multiple choice with options A, B, C, D. Extract choices array and correctChoiceIndex (0=A, 1=B, etc.)
+- "short": 1-3 marks, brief answers
+- "extended": 4+ marks, detailed responses
+
+Extract marking criteria when visible.
+
+Output JSON: { "questions": [...] }`;
 
     // (Using simplified prompt for fallback)
     try {
