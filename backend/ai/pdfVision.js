@@ -38,8 +38,14 @@ async function pdfToImages(pdfBuffer) {
  * Main Entry Point: Build Assessment from Images
  * Uses PAGE-BY-PAGE extraction for maximum accuracy
  */
+// === Assessment Import: Build Assessment from Images (GPT-5 via Responses API) ===
+
 export async function buildAssessmentFromImages(paperBuffer, markingBuffer, options = {}) {
     const { title = "Imported Exam", subject = "Unknown" } = options;
+
+    // Optional but recommended
+    validateFileSize(paperBuffer.length);
+    if (markingBuffer) validateFileSize(markingBuffer.length);
 
     console.log("[Assessment Import] Converting PDFs to images...");
     const paperImages = await pdfToImages(paperBuffer);
@@ -49,10 +55,11 @@ export async function buildAssessmentFromImages(paperBuffer, markingBuffer, opti
         markingImages = await pdfToImages(markingBuffer);
     }
 
-    console.log(`[Assessment Import] Paper: ${paperImages.length} pages, Marking: ${markingImages.length} pages`);
+    console.log(
+        `[Assessment Import] Paper: ${paperImages.length} pages, Marking: ${markingImages.length} pages`
+    );
     console.log("[Assessment Import] Using PAGE-BY-PAGE extraction for maximum accuracy...");
 
-    // Process each page individually with concurrency limit
     const pageResults = await runWithConcurrency(
         paperImages.map((img, idx) => ({ image: img, pageNum: idx + 1 })),
         async ({ image, pageNum }) => {
@@ -62,15 +69,20 @@ export async function buildAssessmentFromImages(paperBuffer, markingBuffer, opti
         EXTRACTION_CONCURRENCY
     );
 
-    // Flatten and merge all questions
     const allQuestions = pageResults.flat();
     console.log(`[Assessment Import] Raw extraction: ${allQuestions.length} question entries`);
 
-    // Deduplicate questions by label (same question might appear across page boundaries)
     const deduped = deduplicateQuestions(allQuestions);
     console.log(`[Assessment Import] After deduplication: ${deduped.length} unique questions`);
 
-    // Sort naturally (1, 1a, 1b, 2, 2a, etc.)
+    // IMPORTANT: if everything failed, do not silently succeed
+    if (deduped.length === 0) {
+        throw new Error(
+            "Import produced 0 questions. Extraction likely failed (check logs above for OpenAI error) or the PDF pages contain no questions."
+        );
+    }
+
+    // Sort naturally: 1, 1a, 1b, 2, 2a...
     deduped.sort((a, b) => parseQuestionNumber(a.number) - parseQuestionNumber(b.number));
 
     console.log(`[Assessment Import] Final questions: ${deduped.map(q => q.number).join(", ")}`);
@@ -79,16 +91,12 @@ export async function buildAssessmentFromImages(paperBuffer, markingBuffer, opti
 }
 
 /**
- * Extract questions from a single page
+ * Extract questions from a single page (GPT-5, Responses API)
  */
 async function extractQuestionsFromPage(pageImage, pageNum, markingImages) {
-    // Include marking images with the page for context
-    const images = [pageImage, ...markingImages.slice(0, 3)]; // Limit marking pages to avoid token overflow
-
-    const imageContent = images.map(img => ({
-        type: "image_url",
-        image_url: { url: `data:image/png;base64,${img}`, detail: "high" }
-    }));
+    // Debug / cost-safe mode: only the page image
+    // Once stable, you can add markingImages.slice(0, 1) back in selectively.
+    const images = [pageImage];
 
     const systemPrompt = `You are extracting exam questions from page ${pageNum} of an exam paper.
 
@@ -112,27 +120,13 @@ TRACKING THE PARENT QUESTION:
 - If you see "(a)" or "a)" or "a." with no number, it belongs to that parent question
 - Combine them: parent "25" + subsection "a" = output "25a"
 
-MORE EXAMPLES:
-PDF Format 1: "Question 1 (a) Find x. (b) Find y."
-→ Output: "1a", "1b"
-
-PDF Format 2: 
-"Question 1
- (a) Find x.
- (b) Find y."
-→ Output: "1a", "1b"
-
-PDF Format 3: "1a. Find x. 1b. Find y."
-→ Output: "1a", "1b"
-
 QUESTION TYPE DETECTION:
 - "mcq": Has options A, B, C, D. Extract choices array and correctChoiceIndex (0=A, 1=B, 2=C, 3=D)
 - "short": 1-3 marks, brief answer required
 - "extended": 4+ marks, detailed response/essay/proof
 
 MARKING GUIDE:
-- Extract from marking scheme images if visible
-- Include point allocation and sample answers
+- If marking scheme is visible in the provided image(s), extract criteria and points.
 
 If this page has no questions (e.g., formula sheet, instructions), return {"questions": []}.
 
@@ -155,16 +149,28 @@ Output JSON:
   ]
 }`;
 
+    const input = [
+        { role: "system", content: [{ type: "text", text: systemPrompt }] },
+        {
+            role: "user",
+            content: [
+                { type: "text", text: `Extract all questions from page ${pageNum}. Return ONLY JSON.` },
+                ...images.map(img => ({
+                    type: "image_url",
+                    image_url: { url: `data:image/png;base64,${img}`, detail: "auto" }
+                }))
+            ]
+        }
+    ];
+
     try {
-        const response = await getClient().chat.completions.create({
+        const response = await getClient().responses.create({
             model: "gpt-5",
-            messages: [
-                { role: "system", content: systemPrompt },
-                { role: "user", content: [{ type: "text", text: `Extract all questions from page ${pageNum}.` }, ...imageContent] }
-            ],
-            response_format: {
-                type: "json_schema",
-                json_schema: {
+            input,
+            max_output_tokens: 1200,
+            text: {
+                format: {
+                    type: "json_schema",
                     name: "page_questions",
                     schema: {
                         type: "object",
@@ -190,21 +196,45 @@ Output JSON:
                                         choices: { type: "array", items: { type: "string" } },
                                         correctChoiceIndex: { type: ["number", "null"] }
                                     },
-                                    required: ["number", "type", "prompt", "maxPoints", "markingGuide", "choices", "correctChoiceIndex"]
+                                    required: [
+                                        "number",
+                                        "type",
+                                        "prompt",
+                                        "maxPoints",
+                                        "markingGuide",
+                                        "choices",
+                                        "correctChoiceIndex"
+                                    ]
                                 }
                             }
                         },
                         required: ["questions"]
                     }
                 }
-            },
-            temperature: 0
+            }
         });
 
-        const parsed = JSON.parse(response.choices[0].message.content);
+        // SDK response shape can vary; pull text safely.
+        const text =
+            response.output_text ??
+            response.output?.[0]?.content?.find(c => c.type === "output_text")?.text ??
+            response.output?.[0]?.content?.[0]?.text;
+
+        if (!text) throw new Error("No output_text returned from GPT-5");
+
+        const parsed = JSON.parse(text);
         return (parsed.questions || []).map(q => normalizeQuestion(q));
     } catch (err) {
-        console.error(`[Assessment Import] Failed to extract page ${pageNum}:`, err.message);
+        console.error(`[Assessment Import] Failed to extract page ${pageNum}:`);
+        console.error("Status:", err.status);
+        console.error("Message:", err.message);
+
+        // OpenAI SDK often stores useful details here:
+        if (err.response?.data) console.error("Response data:", err.response.data);
+
+        // While debugging, you may prefer to throw to avoid silent success:
+        // throw err;
+
         return [];
     }
 }
@@ -216,14 +246,17 @@ function deduplicateQuestions(questions) {
     const map = new Map();
 
     for (const q of questions) {
-        const key = q.number.toLowerCase().replace(/\s+/g, '');
+        const key = String(q.number || "")
+            .toLowerCase()
+            .replace(/\s+/g, "");
+
         const existing = map.get(key);
 
         if (!existing) {
             map.set(key, q);
         } else {
-            // Keep the version with more content (longer prompt or more marking info)
-            const existingScore = (existing.prompt?.length || 0) + (existing.markingGuide?.criteriaText?.length || 0);
+            const existingScore =
+                (existing.prompt?.length || 0) + (existing.markingGuide?.criteriaText?.length || 0);
             const newScore = (q.prompt?.length || 0) + (q.markingGuide?.criteriaText?.length || 0);
 
             if (newScore > existingScore) {
@@ -234,6 +267,7 @@ function deduplicateQuestions(questions) {
 
     return Array.from(map.values());
 }
+
 
 /**
  * Scan structure in batches to avoid token limits and "0 questions" issue
@@ -521,12 +555,17 @@ function normalizeQuestion(q, defaultNum) {
 
 function parseQuestionNumber(num) {
     if (!num) return 9999;
-    const match = num.match(/^(\d+)/);
-    const mainNum = match ? parseInt(match[1]) : 9999;
-    const subMatch = num.match(/\(([a-z])\)/i);
-    const subOffset = subMatch ? (subMatch[1].toLowerCase().charCodeAt(0) - 96) * 0.01 : 0;
-    return mainNum + subOffset;
+
+    const m = String(num).trim().toLowerCase().match(/^(\d+)\s*([a-z])?/);
+    if (!m) return 9999;
+
+    const main = parseInt(m[1], 10);
+    const letter = m[2];
+    const sub = letter ? (letter.charCodeAt(0) - 96) / 100 : 0; // a=0.01, b=0.02
+
+    return main + sub;
 }
+
 
 // Validations and Exports
 export function validateFileSize(size) {
