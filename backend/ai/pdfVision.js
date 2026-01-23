@@ -94,15 +94,36 @@ async function extractQuestionsFromPage(pageImage, pageNum, markingImages) {
 
 TASK: Extract ALL questions and sub-parts visible on this page.
 
-CRITICAL NUMBERING RULES:
-- Main questions: "1", "2", "3", "25", "26"
-- Subsections MUST include parent number: "1a", "1b", "25a", "25b"
-- Sub-subsections: "1a(i)", "1a(ii)", "25a(i)"
-- NEVER number subsections as "1", "2", "3" - they MUST have parent number!
+CRITICAL NUMBERING - READ CAREFULLY:
+When the PDF shows:
+  "Question 1" followed by "(a)" then "(b)" on separate lines
+The output labels MUST be: "1a", "1b" (NOT just "a" or "b" or "1", "2")
 
-EXAMPLES:
-- Question 25 with parts (a), (b) → "25", "25a", "25b"
-- Question 1 with (a)(i), (a)(ii), (b) → "1a(i)", "1a(ii)", "1b"
+ALWAYS combine the main question number with the subsection letter:
+- PDF shows "Question 25" then "(a)" on next line → Output: "25a"
+- PDF shows "Q1" then "a)" then "b)" → Output: "1a", "1b"
+- PDF shows "1." then "a." then "b." → Output: "1a", "1b"
+
+NEVER output standalone letters like "a", "b", "c" as question numbers.
+NEVER output standalone numbers for subsections that should have letters.
+
+TRACKING THE PARENT QUESTION:
+- Remember the most recent main question number on the page
+- If you see "(a)" or "a)" or "a." with no number, it belongs to that parent question
+- Combine them: parent "25" + subsection "a" = output "25a"
+
+MORE EXAMPLES:
+PDF Format 1: "Question 1 (a) Find x. (b) Find y."
+→ Output: "1a", "1b"
+
+PDF Format 2: 
+"Question 1
+ (a) Find x.
+ (b) Find y."
+→ Output: "1a", "1b"
+
+PDF Format 3: "1a. Find x. 1b. Find y."
+→ Output: "1a", "1b"
 
 QUESTION TYPE DETECTION:
 - "mcq": Has options A, B, C, D. Extract choices array and correctChoiceIndex (0=A, 1=B, 2=C, 3=D)
