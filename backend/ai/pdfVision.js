@@ -167,7 +167,7 @@ Output JSON:
                     ]
                 }
             ],
-            max_output_tokens: 1200,
+            max_output_tokens: 3000,
             text: {
                 format: {
                     type: "json_schema",
@@ -623,3 +623,4 @@ export async function extractStudentAnswers(pdfBuffer, assessment) {
         anyFilled: (parsed.answers || []).some(a => a)
     };
 }
+
