@@ -35,6 +35,179 @@ async function pdfToImages(pdfBuffer) {
 }
 
 /**
+ * PASS 1: Extract "marking entries" from EACH marking guide page.
+ * Output: Map(number -> { maxPoints, type, markingGuide })
+ */
+async function buildMarkingGuideMap(markingImages) {
+    const results = await runWithConcurrency(
+        markingImages.map((img, idx) => ({ image: img, pageNum: idx + 1 })),
+        async ({ image, pageNum }) => {
+            console.log(`[Marking Import] Processing marking page ${pageNum}/${markingImages.length}...`);
+            return await extractMarkingFromPage(image, pageNum);
+        },
+        EXTRACTION_CONCURRENCY
+    );
+
+    const flat = results.flat();
+    const map = new Map();
+
+    for (const entry of flat) {
+        const key = normalizeNumber(entry.number);
+        if (!key) continue;
+
+        // Keep the "best" one if duplicates appear (prefer the one with criteria text)
+        if (!map.has(key)) {
+            map.set(key, entry);
+        } else {
+            const prev = map.get(key);
+            const prevScore =
+                (prev?.markingGuide?.criteriaText ? 2 : 0) +
+                (prev?.markingGuide?.sampleAnswer ? 1 : 0) +
+                (Array.isArray(prev?.markingGuide?.alsoAccept) && prev.markingGuide.alsoAccept.length ? 1 : 0);
+
+            const nextScore =
+                (entry?.markingGuide?.criteriaText ? 2 : 0) +
+                (entry?.markingGuide?.sampleAnswer ? 1 : 0) +
+                (Array.isArray(entry?.markingGuide?.alsoAccept) && entry.markingGuide.alsoAccept.length ? 1 : 0);
+
+            if (nextScore > prevScore) map.set(key, entry);
+        }
+    }
+
+    return map;
+}
+
+/**
+ * Marking page -> returns [{number, maxPoints, type, markingGuide}]
+ */
+async function extractMarkingFromPage(pageImage, pageNum) {
+    const systemPrompt = `You are extracting MARKING GUIDE entries from page ${pageNum} of a marking guide PDF.
+
+TASK:
+- Identify any question numbers/subparts referenced on this page (e.g., "11", "11a", "14d").
+- For each referenced question/subpart, extract:
+  - maxPoints / marks (if stated)
+  - marking criteria text (how marks are awarded)
+  - sample answer / worked solution text (if present)
+  - also-accept alternatives (if explicitly stated)
+
+NUMBERING RULES:
+- Output numbers like "11a" not "(a)" alone.
+- Normalize "11(a)" -> "11a"
+- If a page contains only general rubric for a whole section (e.g., "Your answer will be assessed on..."), output ONE entry:
+  { number: "SECTION_GENERAL", ... } with that rubric in criteriaText.
+
+Output ONLY JSON:
+{
+  "entries": [
+    {
+      "number": "11a",
+      "maxPoints": 2,
+      "type": "mcq" | "short" | "extended",
+      "markingGuide": {
+        "criteriaText": "...",
+        "sampleAnswer": "...",
+        "alsoAccept": ["...", "..."]
+      }
+    }
+  ]
+}`;
+
+    try {
+        const response = await getClient().responses.create({
+            model: "gpt-5",
+            instructions: systemPrompt,
+            input: [
+                {
+                    role: "user",
+                    content: [
+                        { type: "input_text", text: `Extract marking entries from this marking guide page ${pageNum}. Return ONLY JSON.` },
+                        {
+                            type: "input_image",
+                            image_url: `data:image/png;base64,${pageImage}`,
+                        },
+                    ],
+                },
+            ],
+            // keep deterministic-ish
+            temperature: 0,
+        });
+
+        // Use your “blocks parsing” approach
+        const blocks = response.output?.flatMap((o) => o.content || []) || [];
+
+        let raw = blocks.find((b) => b.type === "json")?.json;
+        if (!raw) {
+            raw = blocks
+                .filter((b) => b.type === "output_text")
+                .map((b) => b.text)
+                .join("");
+        }
+
+        if (!raw) {
+            console.error("[Marking Import] Output blocks:", JSON.stringify(blocks, null, 2));
+            throw new Error("No JSON returned (no json or output_text blocks)");
+        }
+
+        const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+        const entries = Array.isArray(parsed.entries) ? parsed.entries : [];
+
+        return entries.map((e) => ({
+            number: String(e.number || "").trim(),
+            maxPoints: Number.isFinite(Number(e.maxPoints)) ? Number(e.maxPoints) : undefined,
+            type: ["mcq", "short", "extended"].includes(e.type) ? e.type : undefined,
+            markingGuide: {
+                criteriaText: e.markingGuide?.criteriaText || "",
+                sampleAnswer: e.markingGuide?.sampleAnswer || "",
+                alsoAccept: Array.isArray(e.markingGuide?.alsoAccept) ? e.markingGuide.alsoAccept : [],
+            },
+        }));
+    } catch (err) {
+        console.error(`[Marking Import] Failed to extract marking page ${pageNum}:`, err?.message || err);
+        return [];
+    }
+}
+
+/**
+ * Join paper questions with marking map.
+ * - If marking exists for the question: attach it.
+ * - If not: leave it blank (but do NOT overwrite paper-extracted fields).
+ * - Optional: attach SECTION_GENERAL rubric to extended/short if question-specific missing.
+ */
+function attachMarkingToQuestions(questions, markingMap) {
+    const sectionGeneral = markingMap.get("section_general");
+
+    return (questions || []).map((q) => {
+        const key = normalizeNumber(q.number);
+        const m = markingMap.get(key);
+
+        const merged = { ...q };
+
+        if (m) {
+            if (Number.isFinite(m.maxPoints)) merged.maxPoints = m.maxPoints;
+            if (m.type) merged.type = m.type;
+
+            // Merge markingGuide text
+            merged.markingGuide = merged.markingGuide || { criteriaText: "", sampleAnswer: "", alsoAccept: [] };
+            merged.markingGuide.criteriaText = m.markingGuide?.criteriaText || merged.markingGuide.criteriaText || "";
+            merged.markingGuide.sampleAnswer = m.markingGuide?.sampleAnswer || merged.markingGuide.sampleAnswer || "";
+
+            const alsoA = new Set([
+                ...(Array.isArray(merged.markingGuide.alsoAccept) ? merged.markingGuide.alsoAccept : []),
+                ...(Array.isArray(m.markingGuide?.alsoAccept) ? m.markingGuide.alsoAccept : []),
+            ]);
+            merged.markingGuide.alsoAccept = Array.from(alsoA);
+        } else if (sectionGeneral && !merged.markingGuide?.criteriaText) {
+            // fallback: general rubric (common in English-style marking guides)
+            merged.markingGuide = merged.markingGuide || { criteriaText: "", sampleAnswer: "", alsoAccept: [] };
+            merged.markingGuide.criteriaText = sectionGeneral.markingGuide?.criteriaText || "";
+        }
+
+        return merged;
+    });
+}
+
+/**
  * Main Entry Point: Build Assessment from Images
  * Uses PAGE-BY-PAGE extraction for maximum accuracy
  */
@@ -43,11 +216,10 @@ async function pdfToImages(pdfBuffer) {
 export async function buildAssessmentFromImages(paperBuffer, markingBuffer, options = {}) {
     const { title = "Imported Exam", subject = "Unknown" } = options;
 
-    // Optional but recommended
     validateFileSize(paperBuffer.length);
     if (markingBuffer) validateFileSize(markingBuffer.length);
 
-    console.log("[Assessment Import] Converting PDFs to images...");
+    console.log("[Assessment Import] Converting PDFs to images.");
     const paperImages = await pdfToImages(paperBuffer);
 
     let markingImages = [];
@@ -58,13 +230,23 @@ export async function buildAssessmentFromImages(paperBuffer, markingBuffer, opti
     console.log(
         `[Assessment Import] Paper: ${paperImages.length} pages, Marking: ${markingImages.length} pages`
     );
-    console.log("[Assessment Import] Using PAGE-BY-PAGE extraction for maximum accuracy...");
 
+    // ✅ PASS 1: Build a marking map from the marking guide PDF (number -> markingGuide/maxPoints/type)
+    let markingMap = new Map();
+    if (markingImages.length > 0) {
+        console.log("[Assessment Import] Building marking guide index (marking PDF pass)...");
+        markingMap = await buildMarkingGuideMap(markingImages);
+        console.log(`[Assessment Import] Marking guide entries indexed: ${markingMap.size}`);
+    }
+
+    console.log("[Assessment Import] Extracting questions from paper (paper PDF pass)...");
+
+    // ✅ PASS 2: Extract questions from the paper PDF (paper only)
     const pageResults = await runWithConcurrency(
         paperImages.map((img, idx) => ({ image: img, pageNum: idx + 1 })),
         async ({ image, pageNum }) => {
-            console.log(`[Assessment Import] Processing page ${pageNum}/${paperImages.length}...`);
-            return await extractQuestionsFromPage(image, pageNum, markingImages);
+            console.log(`[Assessment Import] Processing page ${pageNum}/${paperImages.length}.`);
+            return await extractQuestionsFromPage(image, pageNum); // ✅ no markingImages here
         },
         EXTRACTION_CONCURRENCY
     );
@@ -75,25 +257,28 @@ export async function buildAssessmentFromImages(paperBuffer, markingBuffer, opti
     const deduped = deduplicateQuestions(allQuestions);
     console.log(`[Assessment Import] After deduplication: ${deduped.length} unique questions`);
 
-    // IMPORTANT: if everything failed, do not silently succeed
     if (deduped.length === 0) {
         throw new Error(
             "Import produced 0 questions. Extraction likely failed (check logs above for OpenAI error) or the PDF pages contain no questions."
         );
     }
 
+    // ✅ JOIN: Attach marking guide info by question number
+    const merged = attachMarkingToQuestions(deduped, markingMap);
+
     // Sort naturally: 1, 1a, 1b, 2, 2a...
-    deduped.sort((a, b) => parseQuestionNumber(a.number) - parseQuestionNumber(b.number));
+    merged.sort((a, b) => parseQuestionNumber(a.number) - parseQuestionNumber(b.number));
 
-    console.log(`[Assessment Import] Final questions: ${deduped.map(q => q.number).join(", ")}`);
+    console.log(`[Assessment Import] Final questions: ${merged.map(q => q.number).join(", ")}`);
 
-    return { title, subject, questions: deduped };
+    return { title, subject, questions: merged };
 }
+
 
 /**
  * Extract questions from a single page (GPT-5, Responses API)
  */
-async function extractQuestionsFromPage(pageImage, pageNum, markingImages) {
+async function extractQuestionsFromPage(pageImage, pageNum) {
     // Debug / cost-safe mode: only the page image
     // Once stable, you can add markingImages.slice(0, 1) back in selectively.
     const images = [pageImage];
@@ -568,6 +753,16 @@ async function runWithConcurrency(items, taskFn, limit) {
 
     return Promise.all(results);
 }
+
+function normalizeNumber(n) {
+    return String(n || "")
+        .trim()
+        .replace(/\s+/g, "")
+        .replace(/[()]/g, "")
+        .toLowerCase(); // "11(a)" -> "11a"
+}
+
+
 
 function normalizeQuestion(q, defaultNum) {
     return {
