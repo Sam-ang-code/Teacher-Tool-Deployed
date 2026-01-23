@@ -166,7 +166,20 @@ Output JSON:
     try {
         const response = await getClient().responses.create({
             model: "gpt-5",
-            input,
+            instructions: systemPrompt, // ✅ put system prompt here
+            input: [
+                {
+                    role: "user",
+                    content: [
+                        { type: "input_text", text: `Extract all questions from page ${pageNum}. Return ONLY JSON.` },
+                        ...images.map(img => ({
+                            type: "input_image",
+                            image_url: `data:image/png;base64,${img}`, // ✅ string
+                            // detail: "auto", // optional if supported
+                        }))
+                    ]
+                }
+            ],
             max_output_tokens: 1200,
             text: {
                 format: {
@@ -196,15 +209,7 @@ Output JSON:
                                         choices: { type: "array", items: { type: "string" } },
                                         correctChoiceIndex: { type: ["number", "null"] }
                                     },
-                                    required: [
-                                        "number",
-                                        "type",
-                                        "prompt",
-                                        "maxPoints",
-                                        "markingGuide",
-                                        "choices",
-                                        "correctChoiceIndex"
-                                    ]
+                                    required: ["number", "type", "prompt", "maxPoints", "markingGuide", "choices", "correctChoiceIndex"]
                                 }
                             }
                         },
@@ -214,12 +219,7 @@ Output JSON:
             }
         });
 
-        // SDK response shape can vary; pull text safely.
-        const text =
-            response.output_text ??
-            response.output?.[0]?.content?.find(c => c.type === "output_text")?.text ??
-            response.output?.[0]?.content?.[0]?.text;
-
+        const text = response.output_text;
         if (!text) throw new Error("No output_text returned from GPT-5");
 
         const parsed = JSON.parse(text);
