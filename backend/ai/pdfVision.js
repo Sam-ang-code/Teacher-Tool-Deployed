@@ -36,6 +36,7 @@ async function pdfToImages(pdfBuffer) {
 
 /**
  * Main Entry Point: Build Assessment from Images
+ * Uses PAGE-BY-PAGE extraction for maximum accuracy
  */
 export async function buildAssessmentFromImages(paperBuffer, markingBuffer, options = {}) {
     const { title = "Imported Exam", subject = "Unknown" } = options;
@@ -49,54 +50,168 @@ export async function buildAssessmentFromImages(paperBuffer, markingBuffer, opti
     }
 
     console.log(`[Assessment Import] Paper: ${paperImages.length} pages, Marking: ${markingImages.length} pages`);
+    console.log("[Assessment Import] Using PAGE-BY-PAGE extraction for maximum accuracy...");
 
-    // Phase 1: Batched Structure Scan
-    console.log("[Assessment Import] Phase 1: Scanning structure...");
-    const structure = await scanStructureBatched(paperImages);
-    console.log(`[Assessment Import] Found ${structure.length} main questions: ${structure.map(s => s.number).join(", ")}`);
+    // Process each page individually with concurrency limit
+    const pageResults = await runWithConcurrency(
+        paperImages.map((img, idx) => ({ image: img, pageNum: idx + 1 })),
+        async ({ image, pageNum }) => {
+            console.log(`[Assessment Import] Processing page ${pageNum}/${paperImages.length}...`);
+            return await extractQuestionsFromPage(image, pageNum, markingImages);
+        },
+        EXTRACTION_CONCURRENCY
+    );
 
-    if (structure.length === 0) {
-        // Fallback to single request if scan fails
-        console.warn("[Assessment Import] Structure scan found 0 questions. Falling back to single-request mode.");
-        return await processSingleRequest(paperImages, markingImages, title, subject);
+    // Flatten and merge all questions
+    const allQuestions = pageResults.flat();
+    console.log(`[Assessment Import] Raw extraction: ${allQuestions.length} question entries`);
+
+    // Deduplicate questions by label (same question might appear across page boundaries)
+    const deduped = deduplicateQuestions(allQuestions);
+    console.log(`[Assessment Import] After deduplication: ${deduped.length} unique questions`);
+
+    // Sort naturally (1, 1a, 1b, 2, 2a, etc.)
+    deduped.sort((a, b) => parseQuestionNumber(a.number) - parseQuestionNumber(b.number));
+
+    console.log(`[Assessment Import] Final questions: ${deduped.map(q => q.number).join(", ")}`);
+
+    return { title, subject, questions: deduped };
+}
+
+/**
+ * Extract questions from a single page
+ */
+async function extractQuestionsFromPage(pageImage, pageNum, markingImages) {
+    // Include marking images with the page for context
+    const images = [pageImage, ...markingImages.slice(0, 3)]; // Limit marking pages to avoid token overflow
+
+    const imageContent = images.map(img => ({
+        type: "image_url",
+        image_url: { url: `data:image/png;base64,${img}`, detail: "high" }
+    }));
+
+    const systemPrompt = `You are extracting exam questions from page ${pageNum} of an exam paper.
+
+TASK: Extract ALL questions and sub-parts visible on this page.
+
+CRITICAL NUMBERING RULES:
+- Main questions: "1", "2", "3", "25", "26"
+- Subsections MUST include parent number: "1a", "1b", "25a", "25b"
+- Sub-subsections: "1a(i)", "1a(ii)", "25a(i)"
+- NEVER number subsections as "1", "2", "3" - they MUST have parent number!
+
+EXAMPLES:
+- Question 25 with parts (a), (b) → "25", "25a", "25b"
+- Question 1 with (a)(i), (a)(ii), (b) → "1a(i)", "1a(ii)", "1b"
+
+QUESTION TYPE DETECTION:
+- "mcq": Has options A, B, C, D. Extract choices array and correctChoiceIndex (0=A, 1=B, 2=C, 3=D)
+- "short": 1-3 marks, brief answer required
+- "extended": 4+ marks, detailed response/essay/proof
+
+MARKING GUIDE:
+- Extract from marking scheme images if visible
+- Include point allocation and sample answers
+
+If this page has no questions (e.g., formula sheet, instructions), return {"questions": []}.
+
+Output JSON:
+{
+  "questions": [
+    {
+      "number": "25a",
+      "type": "short",
+      "prompt": "Full question text",
+      "maxPoints": 2,
+      "markingGuide": {
+        "criteriaText": "How to award marks",
+        "sampleAnswer": "Model answer",
+        "alsoAccept": []
+      },
+      "choices": [],
+      "correctChoiceIndex": null
     }
+  ]
+}`;
 
-    // Phase 2: Create Question Groups
-    // Determine page range for each question: [startPage, endPage]
-    const groups = [];
-    for (let i = 0; i < structure.length; i++) {
-        const current = structure[i];
-        const next = structure[i + 1];
+    try {
+        const response = await getClient().chat.completions.create({
+            model: "gpt-4o",
+            messages: [
+                { role: "system", content: systemPrompt },
+                { role: "user", content: [{ type: "text", text: `Extract all questions from page ${pageNum}.` }, ...imageContent] }
+            ],
+            response_format: {
+                type: "json_schema",
+                json_schema: {
+                    name: "page_questions",
+                    schema: {
+                        type: "object",
+                        properties: {
+                            questions: {
+                                type: "array",
+                                items: {
+                                    type: "object",
+                                    properties: {
+                                        number: { type: "string" },
+                                        type: { type: "string", enum: ["mcq", "short", "extended"] },
+                                        prompt: { type: "string" },
+                                        maxPoints: { type: "number" },
+                                        markingGuide: {
+                                            type: "object",
+                                            properties: {
+                                                criteriaText: { type: "string" },
+                                                sampleAnswer: { type: "string" },
+                                                alsoAccept: { type: "array", items: { type: "string" } }
+                                            },
+                                            required: ["criteriaText", "sampleAnswer", "alsoAccept"]
+                                        },
+                                        choices: { type: "array", items: { type: "string" } },
+                                        correctChoiceIndex: { type: ["number", "null"] }
+                                    },
+                                    required: ["number", "type", "prompt", "maxPoints", "markingGuide", "choices", "correctChoiceIndex"]
+                                }
+                            }
+                        },
+                        required: ["questions"]
+                    }
+                }
+            },
+            temperature: 0
+        });
 
-        const startPage = current.startPage;
-        // If there's a next question, this one ends right before it.
-        // Otherwise, it goes to the end of the document.
-        const endPage = next ? (next.startPage - 1) : (paperImages.length - 1);
+        const parsed = JSON.parse(response.choices[0].message.content);
+        return (parsed.questions || []).map(q => normalizeQuestion(q));
+    } catch (err) {
+        console.error(`[Assessment Import] Failed to extract page ${pageNum}:`, err.message);
+        return [];
+    }
+}
 
-        // Ensure valid range
-        if (endPage >= startPage) {
-            groups.push({
-                mainNumber: current.number,
-                pages: paperImages.slice(startPage, endPage + 1),
-                pageRange: `${startPage + 1}-${endPage + 1}`
-            });
+/**
+ * Deduplicate questions by number, keeping the most complete version
+ */
+function deduplicateQuestions(questions) {
+    const map = new Map();
+
+    for (const q of questions) {
+        const key = q.number.toLowerCase().replace(/\s+/g, '');
+        const existing = map.get(key);
+
+        if (!existing) {
+            map.set(key, q);
+        } else {
+            // Keep the version with more content (longer prompt or more marking info)
+            const existingScore = (existing.prompt?.length || 0) + (existing.markingGuide?.criteriaText?.length || 0);
+            const newScore = (q.prompt?.length || 0) + (q.markingGuide?.criteriaText?.length || 0);
+
+            if (newScore > existingScore) {
+                map.set(key, q);
+            }
         }
     }
 
-    // Phase 3: Parallel Extraction with Throttling
-    console.log(`[Assessment Import] Phase 3: Extracting ${groups.length} groups with concurrency ${EXTRACTION_CONCURRENCY}...`);
-    const allQuestions = await runWithConcurrency(groups, async (group) => {
-        return await extractQuestionGroup(group, markingImages);
-    }, EXTRACTION_CONCURRENCY);
-
-    // Flatten results
-    const flatQuestions = allQuestions.flat();
-    console.log(`[Assessment Import] Extracted ${flatQuestions.length} total questions.`);
-
-    // Sort naturally
-    flatQuestions.sort((a, b) => parseQuestionNumber(a.number) - parseQuestionNumber(b.number));
-
-    return { title, subject, questions: flatQuestions };
+    return Array.from(map.values());
 }
 
 /**
