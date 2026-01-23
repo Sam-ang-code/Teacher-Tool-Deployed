@@ -9,17 +9,15 @@ import mongoose from "mongoose";
  */
 const QuestionSchema = new mongoose.Schema(
   {
-    // e.g. "1(a)", "2(f)", "3"
+    // Canonical id used for ordering + mapping marking guides
+    // e.g. "11a", "14d", "25", "25a(i)"
+    number: { type: String, required: true },
+
+    // Optional display label (if you want to show "11(a)" instead of "11a")
     label: { type: String, default: "" },
 
-    // Which section this belongs to: "I", "II", "III" (or any string)
     sectionKey: { type: String, default: "" },
-
-    // If this question is part of a "choose one" group, store the group key
-    // e.g. "S1_PICK1", "S2_PICK1"
     choiceGroupKey: { type: String, default: "" },
-
-    // True if it's one of multiple options in a choice group
     isChoiceOption: { type: Boolean, default: false },
 
     type: {
@@ -44,6 +42,7 @@ const QuestionSchema = new mongoose.Schema(
   },
   { _id: true }
 );
+
 
 const ChoiceGroupSchema = new mongoose.Schema(
   {
