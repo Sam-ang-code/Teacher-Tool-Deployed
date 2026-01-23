@@ -184,14 +184,13 @@ export default function AssessmentDetailPage() {
       {questions.length === 0 ? (
         <p>No questions.</p>
       ) : (
-        <ol>
+        <div>
           {questions.map((q, i) => (
-            <li key={i} style={{ marginBottom: 18 }}>
+            <div key={i} style={{ marginBottom: 18 }}>
               <div style={{ border: "1px solid #ddd", padding: 12 }}>
                 <div style={{ marginBottom: 8 }}>
-                  <div style={{ fontWeight: 600 }}>Prompt</div>
-                  <div style={{ whiteSpace: "pre-wrap" }}>
-                    {q.prompt || q.questionText || "(no prompt)"}
+                  <div style={{ fontWeight: 600, fontSize: 16 }}>
+                    Q{q.number || q.label || i + 1}. {q.prompt || q.questionText || "(no prompt)"}
                   </div>
                 </div>
 
@@ -283,9 +282,9 @@ export default function AssessmentDetailPage() {
                   </button>
                 </div>
               </div>
-            </li>
+            </div>
           ))}
-        </ol>
+        </div>
       )}
 
       {err && <p style={{ color: "crimson" }}>{err}</p>}
