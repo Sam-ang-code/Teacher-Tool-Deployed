@@ -219,10 +219,20 @@ Output JSON:
             }
         });
 
-        const text = response.output_text;
-        if (!text) throw new Error("No output_text returned from GPT-5");
+        const output = response.output?.[0]?.content || [];
+
+        const text = output
+            .filter(c => c.type === "output_text")
+            .map(c => c.text)
+            .join("");
+
+        if (!text) {
+            console.error("Full GPT response:", JSON.stringify(response, null, 2));
+            throw new Error("No output_text returned from GPT-5");
+        }
 
         const parsed = JSON.parse(text);
+
         return (parsed.questions || []).map(q => normalizeQuestion(q));
     } catch (err) {
         console.error(`[Assessment Import] Failed to extract page ${pageNum}:`);
