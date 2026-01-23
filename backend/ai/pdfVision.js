@@ -149,19 +149,6 @@ Output JSON:
   ]
 }`;
 
-    const input = [
-        { role: "system", content: [{ type: "text", text: systemPrompt }] },
-        {
-            role: "user",
-            content: [
-                { type: "text", text: `Extract all questions from page ${pageNum}. Return ONLY JSON.` },
-                ...images.map(img => ({
-                    type: "image_url",
-                    image_url: { url: `data:image/png;base64,${img}`, detail: "auto" }
-                }))
-            ]
-        }
-    ];
 
     try {
         const response = await getClient().responses.create({
@@ -184,14 +171,17 @@ Output JSON:
             text: {
                 format: {
                     type: "json_schema",
+                    additionalProperties: false,
                     name: "page_questions",
                     schema: {
                         type: "object",
+                        additionalProperties: false,
                         properties: {
                             questions: {
                                 type: "array",
                                 items: {
                                     type: "object",
+                                    additionalProperties: false,
                                     properties: {
                                         number: { type: "string" },
                                         type: { type: "string", enum: ["mcq", "short", "extended"] },
@@ -199,6 +189,7 @@ Output JSON:
                                         maxPoints: { type: "number" },
                                         markingGuide: {
                                             type: "object",
+                                            additionalProperties: false,
                                             properties: {
                                                 criteriaText: { type: "string" },
                                                 sampleAnswer: { type: "string" },
@@ -209,12 +200,21 @@ Output JSON:
                                         choices: { type: "array", items: { type: "string" } },
                                         correctChoiceIndex: { type: ["number", "null"] }
                                     },
-                                    required: ["number", "type", "prompt", "maxPoints", "markingGuide", "choices", "correctChoiceIndex"]
+                                    required: [
+                                        "number",
+                                        "type",
+                                        "prompt",
+                                        "maxPoints",
+                                        "markingGuide",
+                                        "choices",
+                                        "correctChoiceIndex"
+                                    ]
                                 }
                             }
                         },
                         required: ["questions"]
                     }
+
                 }
             }
         });
