@@ -167,7 +167,7 @@ Output JSON:
                     ]
                 }
             ],
-            max_output_tokens: 3000,
+            max_output_tokens: 5000,
             text: {
                 format: {
                     type: "json_schema",
@@ -219,34 +219,56 @@ Output JSON:
             }
         });
 
-        const output = response.output?.[0]?.content || [];
+        // ✅ Robust GPT-5 Responses API parsing (REQUIRED)
+        const blocks = response.output?.flatMap(o => o.content || []) || [];
 
-        const text = output
-            .filter(c => c.type === "output_text")
-            .map(c => c.text)
-            .join("");
+        // Debug once if needed
+        console.log(
+            `[Assessment Import] Page ${pageNum} GPT blocks:`,
+            blocks.map(b => b.type)
+        );
 
-        if (!text) {
-            console.error("Full GPT response:", JSON.stringify(response, null, 2));
-            throw new Error("No output_text returned from GPT-5");
+        // 1) Prefer structured JSON output
+        let raw = blocks.find(b => b.type === "json")?.json;
+
+        // 2) Fallback to output_text
+        if (!raw) {
+            raw = blocks
+                .filter(b => b.type === "output_text")
+                .map(b => b.text)
+                .join("");
         }
 
-        const parsed = JSON.parse(text);
+        // 3) Hard fail if nothing returned
+        if (!raw) {
+            console.error(
+                `[Assessment Import] No usable output on page ${pageNum}`,
+                JSON.stringify(blocks, null, 2)
+            );
+            throw new Error("No JSON returned (no json or output_text blocks)");
+        }
+
+        // 4) Parse safely
+        const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
 
         return (parsed.questions || []).map(q => normalizeQuestion(q));
+
     } catch (err) {
         console.error(`[Assessment Import] Failed to extract page ${pageNum}:`);
-        console.error("Status:", err.status);
-        console.error("Message:", err.message);
+        console.error("ERR message:", err?.message);
+        console.error("ERR name:", err?.name);
+        console.error("ERR stack:", err?.stack);
 
-        // OpenAI SDK often stores useful details here:
-        if (err.response?.data) console.error("Response data:", err.response.data);
-
-        // While debugging, you may prefer to throw to avoid silent success:
-        // throw err;
+        // dump error object safely (shows hidden fields)
+        try {
+            console.error("ERR raw:", JSON.stringify(err, Object.getOwnPropertyNames(err), 2));
+        } catch (e) {
+            console.error("ERR raw stringify failed");
+        }
 
         return [];
     }
+
 }
 
 /**
@@ -623,4 +645,3 @@ export async function extractStudentAnswers(pdfBuffer, assessment) {
         anyFilled: (parsed.answers || []).some(a => a)
     };
 }
-
