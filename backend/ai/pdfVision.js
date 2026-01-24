@@ -3,6 +3,13 @@
 import OpenAI from "openai";
 import { pdf } from "pdf-to-img";
 
+
+const MG_SCAN_BATCH_SIZE = 3; // Marking guide pages to scan at once
+const MG_EXTRACT_CONCURRENCY = 2; // Marking extraction is heavier; keep lower
+const MG_CONTEXT_PAGES = 2; // Include next page to catch overflow
+
+
+
 // Lazy-initialized OpenAI client
 let client = null;
 function getClient() {
@@ -269,6 +276,16 @@ export async function buildAssessmentFromImages(paperBuffer, markingBuffer, opti
     // Sort naturally: 1, 1a, 1b, 2, 2a...
     merged.sort((a, b) => parseQuestionNumber(a.number) - parseQuestionNumber(b.number));
 
+    // Sort naturally (1, 1a, 1b, 2, 2a, etc.)
+    deduped.sort((a, b) => parseQuestionNumber(a.number) - parseQuestionNumber(b.number));
+
+    // Attach marking criteria / sample answers from the marking guide (separate pass).
+    if (markingImages.length > 0) {
+        console.log("[Assessment Import] Attaching marking guides from marking PDF...");
+        await attachMarkingGuidesToQuestions(deduped, markingImages);
+    }
+
+
     console.log(`[Assessment Import] Final questions: ${merged.map(q => q.number).join(", ")}`);
 
     return { title, subject, questions: merged };
@@ -483,6 +500,294 @@ function deduplicateQuestions(questions) {
     }
 
     return Array.from(map.values());
+}
+
+
+/**
+ * MARKING GUIDE MATCHING (2-pass)
+ * 1) Scan marking guide pages to build an index: questionNumber -> page indices
+ * 2) For each indexed page, ask GPT-5 to extract the marking guide for the questions that appear there
+ * 3) Merge back into extracted paper questions
+ */
+async function attachMarkingGuidesToQuestions(questions, markingImages) {
+    const qKeys = questions
+        .map(q => normalizeKey(q.number))
+        .filter(Boolean);
+
+    if (qKeys.length === 0) return;
+    if (!markingImages?.length) return;
+
+    // Build marking-guide index: questionNumber -> [pageIndex...]
+    const index = await scanMarkingGuideIndex(markingImages);
+
+    // Group questions by first marking-guide page they appear on
+    const pageToNums = new Map();
+    for (const q of questions) {
+        const key = normalizeKey(q.number);
+        const pages = index.get(key);
+        if (!pages?.length) continue;
+        const page = pages[0]; // first occurrence is enough in most marking guides
+        if (!pageToNums.has(page)) pageToNums.set(page, new Set());
+        pageToNums.get(page).add(q.number);
+    }
+
+    const pageEntries = Array.from(pageToNums.entries())
+        .sort((a, b) => a[0] - b[0])
+        .map(([pageIdx, set]) => ({ pageIdx, numbers: Array.from(set) }));
+
+    // Extract marking in parallel (low concurrency)
+    const results = await runWithConcurrency(
+        pageEntries,
+        async ({ pageIdx, numbers }) => {
+            const imgs = [];
+            for (let i = 0; i < MG_CONTEXT_PAGES; i++) {
+                const idx = pageIdx + i;
+                if (idx >= 0 && idx < markingImages.length) imgs.push(markingImages[idx]);
+            }
+            if (imgs.length === 0) return [];
+
+            return await extractMarkingForNumbers(numbers, imgs, pageIdx);
+        },
+        MG_EXTRACT_CONCURRENCY
+    );
+
+    const flat = results.flat();
+
+    // Merge into questions
+    const byKey = new Map(questions.map(q => [normalizeKey(q.number), q]));
+    for (const m of flat) {
+        const q = byKey.get(normalizeKey(m.number));
+        if (!q) continue;
+
+        q.markingGuide = q.markingGuide || { criteriaText: "", sampleAnswer: "", alsoAccept: [] };
+
+        // Only overwrite if the new info is better (non-empty)
+        if (m.criteriaText && m.criteriaText.trim().length > (q.markingGuide.criteriaText?.length || 0)) {
+            q.markingGuide.criteriaText = m.criteriaText;
+        }
+        if (m.sampleAnswer && m.sampleAnswer.trim().length > (q.markingGuide.sampleAnswer?.length || 0)) {
+            q.markingGuide.sampleAnswer = m.sampleAnswer;
+        }
+        if (Array.isArray(m.alsoAccept) && m.alsoAccept.length > 0) {
+            const existing = new Set(q.markingGuide.alsoAccept || []);
+            for (const a of m.alsoAccept) existing.add(a);
+            q.markingGuide.alsoAccept = Array.from(existing);
+        }
+        if (Number.isFinite(Number(m.maxPoints)) && Number(m.maxPoints) > 0) {
+            // If paper extract didn't set it, let marking guide fill it
+            if (!q.maxPoints || q.maxPoints === 1) q.maxPoints = Number(m.maxPoints);
+        }
+    }
+}
+
+function normalizeKey(s) {
+    return String(s || "")
+        .toLowerCase()
+        .replace(/\s+/g, "")
+        .replace(/[.)]/g, "")     // remove ')' '.' etc
+        .replace(/\(/g, "")       // remove '('
+        .trim();
+}
+
+async function scanMarkingGuideIndex(markingImages) {
+    const index = new Map();
+
+    for (let i = 0; i < markingImages.length; i += MG_SCAN_BATCH_SIZE) {
+        const chunk = markingImages.slice(i, i + MG_SCAN_BATCH_SIZE);
+        const found = await scanMarkingGuideChunk(chunk, i);
+
+        for (const item of found) {
+            const pageIdx = item.pageIndex;
+            for (const num of item.numbers) {
+                const key = normalizeKey(num);
+                if (!key) continue;
+                if (!index.has(key)) index.set(key, []);
+                index.get(key).push(pageIdx);
+            }
+        }
+    }
+
+    // Sort page lists
+    for (const [k, pages] of index.entries()) {
+        pages.sort((a, b) => a - b);
+        index.set(k, Array.from(new Set(pages)));
+    }
+    return index;
+}
+
+async function scanMarkingGuideChunk(images, globalStartIndex) {
+    const input = [
+        {
+            role: "system",
+            content: [
+                {
+                    type: "text",
+                    text:
+                        `You are scanning a MARKING GUIDE (answers/criteria) PDF.
+
+Task:
+For EACH page image provided, list the question numbers (including subsections like 11a, 14b, etc.) that have marking info on that page.
+
+Rules:
+- Use labels like "11a", "11b", "14c". If the page shows "(a)" under "Question 11", output "11a".
+- If a page has no marking for questions, output an empty list for that page.
+
+Return ONLY JSON matching the schema.`
+                }
+            ]
+        },
+        {
+            role: "user",
+            content: [
+                { type: "text", text: "Scan these marking guide pages." },
+                ...images.map(img => ({
+                    type: "image_url",
+                    image_url: { url: `data:image/png;base64,${img}`, detail: "auto" }
+                }))
+            ]
+        }
+    ];
+
+    const response = await getClient().responses.create({
+        model: "gpt-5",
+        input,
+        max_output_tokens: 900,
+        text: {
+            format: {
+                type: "json_schema",
+                name: "mg_scan",
+                schema: {
+                    type: "object",
+                    additionalProperties: false,
+                    properties: {
+                        pages: {
+                            type: "array",
+                            items: {
+                                type: "object",
+                                additionalProperties: false,
+                                properties: {
+                                    pageOffset: { type: "number" },
+                                    numbers: { type: "array", items: { type: "string" } }
+                                },
+                                required: ["pageOffset", "numbers"]
+                            }
+                        }
+                    },
+                    required: ["pages"]
+                }
+            }
+        }
+    });
+
+    const parsed = parseResponsesJson(response);
+    const pages = parsed.pages || [];
+
+    return pages.map(p => ({
+        pageIndex: globalStartIndex + p.pageOffset,
+        numbers: p.numbers || []
+    }));
+}
+
+async function extractMarkingForNumbers(numbers, markingImagesSlice, pageIdx) {
+    const wanted = numbers.join(", ");
+
+    const input = [
+        {
+            role: "system",
+            content: [
+                {
+                    type: "text",
+                    text:
+                        `You are extracting MARKING CRITERIA and SAMPLE ANSWERS from a marking guide.
+
+Extract marking info ONLY for these question labels:
+${wanted}
+
+For each label:
+- criteriaText: how marks are awarded (bullets ok)
+- sampleAnswer: model answer if present
+- alsoAccept: acceptable alternatives if mentioned
+- maxPoints: total marks if stated (else null)
+
+Return ONLY JSON matching schema.`
+                }
+            ]
+        },
+        {
+            role: "user",
+            content: [
+                { type: "text", text: `Extract marking info for: ${wanted}` },
+                ...markingImagesSlice.map(img => ({
+                    type: "image_url",
+                    image_url: { url: `data:image/png;base64,${img}`, detail: "high" }
+                }))
+            ]
+        }
+    ];
+
+    const response = await getClient().responses.create({
+        model: "gpt-5",
+        input,
+        max_output_tokens: 1400,
+        text: {
+            format: {
+                type: "json_schema",
+                name: "mg_extract",
+                schema: {
+                    type: "object",
+                    additionalProperties: false,
+                    properties: {
+                        items: {
+                            type: "array",
+                            items: {
+                                type: "object",
+                                additionalProperties: false,
+                                properties: {
+                                    number: { type: "string" },
+                                    criteriaText: { type: "string" },
+                                    sampleAnswer: { type: "string" },
+                                    alsoAccept: { type: "array", items: { type: "string" } },
+                                    maxPoints: { type: ["number", "null"] }
+                                },
+                                required: ["number", "criteriaText", "sampleAnswer", "alsoAccept", "maxPoints"]
+                            }
+                        }
+                    },
+                    required: ["items"]
+                }
+            }
+        }
+    });
+
+    const parsed = parseResponsesJson(response);
+    return parsed.items || [];
+}
+
+/**
+ * Robust parse for Responses API:
+ * - Prefer json blocks (structured)
+ * - Else concatenate output_text blocks and JSON.parse
+ */
+function parseResponsesJson(response) {
+    const blocks = response.output?.flatMap(o => o.content || []) || [];
+
+    // Prefer structured json output if present
+    let raw = blocks.find(b => b.type === "json")?.json;
+
+    // Else fall back to output_text blocks
+    if (!raw) {
+        raw = blocks
+            .filter(b => b.type === "output_text")
+            .map(b => b.text)
+            .join("");
+    }
+
+    if (!raw) {
+        console.error("Output blocks:", JSON.stringify(blocks, null, 2));
+        throw new Error("No JSON returned (no json or output_text blocks)");
+    }
+
+    return typeof raw === "string" ? JSON.parse(raw) : raw;
 }
 
 
@@ -782,16 +1087,18 @@ function normalizeQuestion(q, defaultNum) {
 
 function parseQuestionNumber(num) {
     if (!num) return 9999;
+    const match = String(num).match(/^(\d+)/);
+    const mainNum = match ? parseInt(match[1]) : 9999;
 
-    const m = String(num).trim().toLowerCase().match(/^(\d+)\s*([a-z])?/);
-    if (!m) return 9999;
+    // Support both "11a" and "11(a)" styles
+    const subMatch =
+        String(num).match(/\(([a-z])\)/i) ||
+        String(num).match(/^\d+\s*([a-z])$/i);
 
-    const main = parseInt(m[1], 10);
-    const letter = m[2];
-    const sub = letter ? (letter.charCodeAt(0) - 96) / 100 : 0; // a=0.01, b=0.02
-
-    return main + sub;
+    const subOffset = subMatch ? (subMatch[1].toLowerCase().charCodeAt(0) - 96) * 0.01 : 0;
+    return mainNum + subOffset;
 }
+
 
 
 // Validations and Exports
