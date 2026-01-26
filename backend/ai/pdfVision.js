@@ -27,19 +27,13 @@ const EXTRACTION_CONCURRENCY = 3; // Max simultaneous extraction requests
  * Convert PDF buffer to base64 images
  * Uses scale 1.0 to minimize token usage
  */
-async function pdfToImages(pdfBuffer) {
-    const images = [];
-    try {
-        const document = await pdf(pdfBuffer, { scale: 1.0 });
-        for await (const page of document) {
-            images.push(page.toString("base64"));
-        }
-    } catch (err) {
-        console.error("PDF to image conversion failed:", err);
-        throw new Error("Failed to convert PDF to images.");
-    }
-    return images;
+async function pdfToImages(pdfBuffer, scale = 1.0) {
+  const images = [];
+  const document = await pdf(pdfBuffer, { scale });
+  for await (const page of document) images.push(page.toString("base64"));
+  return images;
 }
+
 
 /**
  * PASS 1: Extract "marking entries" from EACH marking guide page.
@@ -227,11 +221,11 @@ export async function buildAssessmentFromImages(paperBuffer, markingBuffer, opti
     if (markingBuffer) validateFileSize(markingBuffer.length);
 
     console.log("[Assessment Import] Converting PDFs to images.");
-    const paperImages = await pdfToImages(paperBuffer);
+    const paperImages = await pdfToImages(paperBuffer, 1.0);
 
     let markingImages = [];
     if (markingBuffer) {
-        markingImages = await pdfToImages(markingBuffer);
+        markingImages = await pdfToImages(markingBuffer, 1.6);
     }
 
     console.log(
@@ -255,7 +249,8 @@ export async function buildAssessmentFromImages(paperBuffer, markingBuffer, opti
             console.log(`[Assessment Import] Processing page ${pageNum}/${paperImages.length}.`);
             return await extractQuestionsFromPage(image, pageNum); // ✅ no markingImages here
         },
-        EXTRACTION_CONCURRENCY
+        MG_EXTRACT_CONCURRENCY
+
     );
 
     const allQuestions = pageResults.flat();
@@ -278,12 +273,6 @@ export async function buildAssessmentFromImages(paperBuffer, markingBuffer, opti
 
     // Sort naturally (1, 1a, 1b, 2, 2a, etc.)
     deduped.sort((a, b) => parseQuestionNumber(a.number) - parseQuestionNumber(b.number));
-
-    // Attach marking criteria / sample answers from the marking guide (separate pass).
-    if (markingImages.length > 0) {
-        console.log("[Assessment Import] Attaching marking guides from marking PDF...");
-        await attachMarkingGuidesToQuestions(deduped, markingImages);
-    }
 
 
     console.log(`[Assessment Import] Final questions: ${merged.map(q => q.number).join(", ")}`);
@@ -369,7 +358,7 @@ Output JSON:
                     ]
                 }
             ],
-            max_output_tokens: 5000,
+            max_output_tokens: 6000,
             text: {
                 format: {
                     type: "json_schema",
@@ -1112,7 +1101,7 @@ export function validateFileSize(size) {
 export async function extractStudentAnswers(pdfBuffer, assessment) {
     // Keeping existing extraction logic (it works well)
     // Just ensuring we use the updated pdfToImages with scale 1.0
-    const images = await pdfToImages(pdfBuffer);
+    const images = await pdfToImages(pdfBuffer, 1.0);
     if (images.length === 0) throw new Error("No pages found.");
 
     const numQuestions = assessment.questions.length;
