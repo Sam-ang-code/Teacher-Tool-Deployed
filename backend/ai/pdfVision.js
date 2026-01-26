@@ -46,7 +46,8 @@ async function buildMarkingGuideMap(markingImages) {
             console.log(`[Marking Import] Processing marking page ${pageNum}/${markingImages.length}...`);
             return await extractMarkingFromPage(image, pageNum);
         },
-        EXTRACTION_CONCURRENCY
+        MG_EXTRACT_CONCURRENCY
+
     );
 
     const flat = results.flat();
@@ -82,7 +83,7 @@ async function buildMarkingGuideMap(markingImages) {
  * Marking page -> returns [{number, maxPoints, type, markingGuide}]
  */
 async function extractMarkingFromPage(pageImage, pageNum) {
-    const systemPrompt = `You are extracting MARKING GUIDE entries from page ${pageNum} of a marking guide PDF.
+  const systemPrompt = `You are extracting MARKING GUIDE entries from page ${pageNum} of a marking guide PDF.
 
 TASK:
 - Identify any question numbers/subparts referenced on this page (e.g., "11", "11a", "14d").
@@ -98,76 +99,123 @@ NUMBERING RULES:
 - If a page contains only general rubric for a whole section (e.g., "Your answer will be assessed on..."), output ONE entry:
   { number: "SECTION_GENERAL", ... } with that rubric in criteriaText.
 
-Output ONLY JSON:
-{
-  "entries": [
-    {
-      "number": "11a",
-      "maxPoints": 2,
-      "type": "mcq" | "short" | "extended",
-      "markingGuide": {
-        "criteriaText": "...",
-        "sampleAnswer": "...",
-        "alsoAccept": ["...", "..."]
-      }
-    }
-  ]
-}`;
+Return ONLY JSON matching the schema.`;
 
-    try {
-        const response = await getClient().responses.create({
-            model: "gpt-5",
-            instructions: systemPrompt,
-            input: [
-                {
-                    role: "user",
-                    content: [
-                        { type: "input_text", text: `Extract marking entries from this marking guide page ${pageNum}. Return ONLY JSON.` },
-                        {
-                            type: "input_image",
-                            image_url: `data:image/png;base64,${pageImage}`,
-                        },
-                    ],
-                },
-            ],
-            // keep deterministic-ish
-            temperature: 0,
-        });
-
-        // Use your “blocks parsing” approach
-        const blocks = response.output?.flatMap((o) => o.content || []) || [];
-
-        let raw = blocks.find((b) => b.type === "json")?.json;
-        if (!raw) {
-            raw = blocks
-                .filter((b) => b.type === "output_text")
-                .map((b) => b.text)
-                .join("");
-        }
-
-        if (!raw) {
-            console.error("[Marking Import] Output blocks:", JSON.stringify(blocks, null, 2));
-            throw new Error("No JSON returned (no json or output_text blocks)");
-        }
-
-        const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
-        const entries = Array.isArray(parsed.entries) ? parsed.entries : [];
-
-        return entries.map((e) => ({
-            number: String(e.number || "").trim(),
-            maxPoints: Number.isFinite(Number(e.maxPoints)) ? Number(e.maxPoints) : undefined,
-            type: ["mcq", "short", "extended"].includes(e.type) ? e.type : undefined,
-            markingGuide: {
-                criteriaText: e.markingGuide?.criteriaText || "",
-                sampleAnswer: e.markingGuide?.sampleAnswer || "",
-                alsoAccept: Array.isArray(e.markingGuide?.alsoAccept) ? e.markingGuide.alsoAccept : [],
+  try {
+    const response = await getClient().responses.create({
+      model: "gpt-5",
+      instructions: systemPrompt,
+      input: [
+        {
+          role: "user",
+          content: [
+            { type: "input_text", text: `Extract marking entries from this marking guide page ${pageNum}. Return ONLY JSON.` },
+            { type: "input_image", image_url: `data:image/png;base64,${pageImage}` },
+          ],
+        },
+      ],
+      max_output_tokens: 2500,
+      text: {
+        format: {
+          type: "json_schema",
+          name: "marking_entries",
+          schema: {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              entries: {
+                type: "array",
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  properties: {
+                    number: { type: "string" },
+                    maxPoints: { type: ["number", "null"] },
+                    type: { type: ["string", "null"], enum: ["mcq", "short", "extended", null] },
+                    markingGuide: {
+                      type: "object",
+                      additionalProperties: false,
+                      properties: {
+                        criteriaText: { type: "string" },
+                        sampleAnswer: { type: "string" },
+                        alsoAccept: { type: "array", items: { type: "string" } }
+                      },
+                      required: ["criteriaText", "sampleAnswer", "alsoAccept"]
+                    }
+                  },
+                  required: ["number", "maxPoints", "type", "markingGuide"]
+                }
+              }
             },
-        }));
-    } catch (err) {
-        console.error(`[Marking Import] Failed to extract marking page ${pageNum}:`, err?.message || err);
-        return [];
+            required: ["entries"]
+          }
+        }
+      }
+    });
+
+    const blocks = response.output?.flatMap((o) => o.content || []) || [];
+
+    let raw = blocks.find((b) => b.type === "json")?.json;
+    if (!raw) {
+      raw = blocks
+        .filter((b) => b.type === "output_text")
+        .map((b) => b.text)
+        .join("");
     }
+
+    if (!raw) {
+      console.error("[Marking Import] Output blocks:", JSON.stringify(blocks, null, 2));
+      throw new Error("No JSON returned (no json or output_text blocks)");
+    }
+
+    const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+    const entries = Array.isArray(parsed.entries) ? parsed.entries : [];
+
+    return entries.map((e) => ({
+      number: String(e.number || "").trim(),
+      maxPoints: Number.isFinite(Number(e.maxPoints)) ? Number(e.maxPoints) : undefined,
+      type: ["mcq", "short", "extended"].includes(e.type) ? e.type : undefined,
+      markingGuide: {
+        criteriaText: e.markingGuide?.criteriaText || "",
+        sampleAnswer: e.markingGuide?.sampleAnswer || "",
+        alsoAccept: Array.isArray(e.markingGuide?.alsoAccept) ? e.markingGuide.alsoAccept : [],
+      },
+    }));
+  } catch (err) {
+    console.error(`[Marking Import] Failed to extract marking page ${pageNum}:`, err?.message || err);
+    return [];
+  }
 }
+
+
+function letterToChoiceIndex(letter) {
+  const L = String(letter || "").trim().toUpperCase();
+  if (L === "A") return 0;
+  if (L === "B") return 1;
+  if (L === "C") return 2;
+  if (L === "D") return 3;
+  return null;
+}
+
+// Extract a single MCQ answer letter from marking guide sampleAnswer text.
+// Examples it handles: "B", "(B)", "Answer: B", "Option B", "B.", "B)"
+function extractMcqAnswerLetter(text) {
+  const s = String(text || "").trim();
+  if (!s) return null;
+
+  // If it's literally just a letter
+  if (/^[ABCD]$/i.test(s)) return s.toUpperCase();
+
+  // Common patterns
+  const m =
+    s.match(/\b(?:answer|ans)\s*[:\-]?\s*\(?([ABCD])\)?\b/i) ||
+    s.match(/\boption\s*\(?([ABCD])\)?\b/i) ||
+    s.match(/^\s*\(?\s*([ABCD])\s*\)?\s*[\.\):\-]?\s*$/i) ||
+    s.match(/\b\(?([ABCD])\)?\b/i);
+
+  return m ? m[1].toUpperCase() : null;
+}
+
 
 /**
  * Join paper questions with marking map.
@@ -176,36 +224,58 @@ Output ONLY JSON:
  * - Optional: attach SECTION_GENERAL rubric to extended/short if question-specific missing.
  */
 function attachMarkingToQuestions(questions, markingMap) {
-    const sectionGeneral = markingMap.get("section_general");
+  const sectionGeneral = markingMap.get("section_general");
 
-    return (questions || []).map((q) => {
-        const key = normalizeNumber(q.number);
-        const m = markingMap.get(key);
+  return (questions || []).map((q) => {
+    const key = normalizeNumber(q.number);
+    const m = markingMap.get(key);
 
-        const merged = { ...q };
+    const merged = { ...q };
 
-        if (m) {
-            if (Number.isFinite(m.maxPoints)) merged.maxPoints = m.maxPoints;
-            if (m.type) merged.type = m.type;
+    // Ensure markingGuide exists
+    merged.markingGuide = merged.markingGuide || {
+      criteriaText: "",
+      sampleAnswer: "",
+      alsoAccept: [],
+    };
 
-            // Merge markingGuide text
-            merged.markingGuide = merged.markingGuide || { criteriaText: "", sampleAnswer: "", alsoAccept: [] };
-            merged.markingGuide.criteriaText = m.markingGuide?.criteriaText || merged.markingGuide.criteriaText || "";
-            merged.markingGuide.sampleAnswer = m.markingGuide?.sampleAnswer || merged.markingGuide.sampleAnswer || "";
+    if (m) {
+      if (Number.isFinite(m.maxPoints)) merged.maxPoints = m.maxPoints;
+      if (m.type) merged.type = m.type;
 
-            const alsoA = new Set([
-                ...(Array.isArray(merged.markingGuide.alsoAccept) ? merged.markingGuide.alsoAccept : []),
-                ...(Array.isArray(m.markingGuide?.alsoAccept) ? m.markingGuide.alsoAccept : []),
-            ]);
-            merged.markingGuide.alsoAccept = Array.from(alsoA);
-        } else if (sectionGeneral && !merged.markingGuide?.criteriaText) {
-            // fallback: general rubric (common in English-style marking guides)
-            merged.markingGuide = merged.markingGuide || { criteriaText: "", sampleAnswer: "", alsoAccept: [] };
-            merged.markingGuide.criteriaText = sectionGeneral.markingGuide?.criteriaText || "";
+      // Merge markingGuide text (prefer marking guide if it has content)
+      if (m.markingGuide?.criteriaText) {
+        merged.markingGuide.criteriaText =
+          m.markingGuide.criteriaText || merged.markingGuide.criteriaText || "";
+      }
+      if (m.markingGuide?.sampleAnswer) {
+        merged.markingGuide.sampleAnswer =
+          m.markingGuide.sampleAnswer || merged.markingGuide.sampleAnswer || "";
+      }
+
+      const alsoA = new Set([
+        ...(Array.isArray(merged.markingGuide.alsoAccept) ? merged.markingGuide.alsoAccept : []),
+        ...(Array.isArray(m.markingGuide?.alsoAccept) ? m.markingGuide.alsoAccept : []),
+      ]);
+      merged.markingGuide.alsoAccept = Array.from(alsoA);
+
+      // ✅ NEW: If MCQ marking only gives letter, infer correctChoiceIndex
+      if (merged.type === "mcq" && (merged.correctChoiceIndex == null)) {
+        const letter = extractMcqAnswerLetter(merged.markingGuide.sampleAnswer);
+        const idx = letterToChoiceIndex(letter);
+
+        // Only set if it looks valid AND we have choices (optional but safer)
+        if (idx != null) {
+          merged.correctChoiceIndex = idx;
         }
+      }
+    } else if (sectionGeneral && !merged.markingGuide?.criteriaText) {
+      // fallback: general rubric (common in English-style marking guides)
+      merged.markingGuide.criteriaText = sectionGeneral.markingGuide?.criteriaText || "";
+    }
 
-        return merged;
-    });
+    return merged;
+  });
 }
 
 /**
@@ -836,7 +906,6 @@ If no NEW main questions start here, return {"starts": []}.`;
                 { role: "user", content: [{ type: "text", text: "Identify question starts." }, ...imageContent] }
             ],
             response_format: { type: "json_object" },
-            temperature: 0
         });
 
         const parsed = JSON.parse(response.choices[0].message.content);
