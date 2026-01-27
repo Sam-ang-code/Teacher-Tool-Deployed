@@ -7,6 +7,11 @@ import { pdf } from "pdf-to-img";
 const MG_SCAN_BATCH_SIZE = 3; // Marking guide pages to scan at once
 const MG_EXTRACT_CONCURRENCY = 2; // Marking extraction is heavier; keep lower
 const MG_CONTEXT_PAGES = 2; // Include next page to catch overflow
+const Q_FIRST_PASS_DETAIL = "low";
+const Q_RETRY_PASS_DETAIL = "high";
+
+const Q_FIRST_PASS_MAX_TOKENS = 800;   // fast
+const Q_RETRY_PASS_MAX_TOKENS = 2200;  // only for retries
 
 
 
@@ -28,10 +33,10 @@ const EXTRACTION_CONCURRENCY = 3; // Max simultaneous extraction requests
  * Uses scale 1.0 to minimize token usage
  */
 async function pdfToImages(pdfBuffer, scale = 1.0) {
-  const images = [];
-  const document = await pdf(pdfBuffer, { scale });
-  for await (const page of document) images.push(page.toString("base64"));
-  return images;
+    const images = [];
+    const document = await pdf(pdfBuffer, { scale });
+    for await (const page of document) images.push(page.toString("base64"));
+    return images;
 }
 
 
@@ -83,7 +88,7 @@ async function buildMarkingGuideMap(markingImages) {
  * Marking page -> returns [{number, maxPoints, type, markingGuide}]
  */
 async function extractMarkingFromPage(pageImage, pageNum) {
-  const systemPrompt = `You are extracting MARKING GUIDE entries from page ${pageNum} of a marking guide PDF.
+    const systemPrompt = `You are extracting MARKING GUIDE entries from page ${pageNum} of a marking guide PDF.
 
 TASK:
 - Identify any question numbers/subparts referenced on this page (e.g., "11", "11a", "14d").
@@ -101,119 +106,119 @@ NUMBERING RULES:
 
 Return ONLY JSON matching the schema.`;
 
-  try {
-    const response = await getClient().responses.create({
-      model: "gpt-5",
-      instructions: systemPrompt,
-      input: [
-        {
-          role: "user",
-          content: [
-            { type: "input_text", text: `Extract marking entries from this marking guide page ${pageNum}. Return ONLY JSON.` },
-            { type: "input_image", image_url: `data:image/png;base64,${pageImage}` },
-          ],
-        },
-      ],
-      max_output_tokens: 2500,
-      text: {
-        format: {
-          type: "json_schema",
-          name: "marking_entries",
-          schema: {
-            type: "object",
-            additionalProperties: false,
-            properties: {
-              entries: {
-                type: "array",
-                items: {
-                  type: "object",
-                  additionalProperties: false,
-                  properties: {
-                    number: { type: "string" },
-                    maxPoints: { type: ["number", "null"] },
-                    type: { type: ["string", "null"], enum: ["mcq", "short", "extended", null] },
-                    markingGuide: {
-                      type: "object",
-                      additionalProperties: false,
-                      properties: {
-                        criteriaText: { type: "string" },
-                        sampleAnswer: { type: "string" },
-                        alsoAccept: { type: "array", items: { type: "string" } }
-                      },
-                      required: ["criteriaText", "sampleAnswer", "alsoAccept"]
+    try {
+        const response = await getClient().responses.create({
+            model: "gpt-5",
+            instructions: systemPrompt,
+            input: [
+                {
+                    role: "user",
+                    content: [
+                        { type: "input_text", text: `Extract marking entries from this marking guide page ${pageNum}. Return ONLY JSON.` },
+                        { type: "input_image", image_url: `data:image/png;base64,${pageImage}` },
+                    ],
+                },
+            ],
+            max_output_tokens: 2500,
+            text: {
+                format: {
+                    type: "json_schema",
+                    name: "marking_entries",
+                    schema: {
+                        type: "object",
+                        additionalProperties: false,
+                        properties: {
+                            entries: {
+                                type: "array",
+                                items: {
+                                    type: "object",
+                                    additionalProperties: false,
+                                    properties: {
+                                        number: { type: "string" },
+                                        maxPoints: { type: ["number", "null"] },
+                                        type: { type: ["string", "null"], enum: ["mcq", "short", "extended", null] },
+                                        markingGuide: {
+                                            type: "object",
+                                            additionalProperties: false,
+                                            properties: {
+                                                criteriaText: { type: "string" },
+                                                sampleAnswer: { type: "string" },
+                                                alsoAccept: { type: "array", items: { type: "string" } }
+                                            },
+                                            required: ["criteriaText", "sampleAnswer", "alsoAccept"]
+                                        }
+                                    },
+                                    required: ["number", "maxPoints", "type", "markingGuide"]
+                                }
+                            }
+                        },
+                        required: ["entries"]
                     }
-                  },
-                  required: ["number", "maxPoints", "type", "markingGuide"]
                 }
-              }
-            },
-            required: ["entries"]
-          }
+            }
+        });
+
+        const blocks = response.output?.flatMap((o) => o.content || []) || [];
+
+        let raw = blocks.find((b) => b.type === "json")?.json;
+        if (!raw) {
+            raw = blocks
+                .filter((b) => b.type === "output_text")
+                .map((b) => b.text)
+                .join("");
         }
-      }
-    });
 
-    const blocks = response.output?.flatMap((o) => o.content || []) || [];
+        if (!raw) {
+            console.error("[Marking Import] Output blocks:", JSON.stringify(blocks, null, 2));
+            throw new Error("No JSON returned (no json or output_text blocks)");
+        }
 
-    let raw = blocks.find((b) => b.type === "json")?.json;
-    if (!raw) {
-      raw = blocks
-        .filter((b) => b.type === "output_text")
-        .map((b) => b.text)
-        .join("");
+        const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+        const entries = Array.isArray(parsed.entries) ? parsed.entries : [];
+
+        return entries.map((e) => ({
+            number: String(e.number || "").trim(),
+            maxPoints: Number.isFinite(Number(e.maxPoints)) ? Number(e.maxPoints) : undefined,
+            type: ["mcq", "short", "extended"].includes(e.type) ? e.type : undefined,
+            markingGuide: {
+                criteriaText: e.markingGuide?.criteriaText || "",
+                sampleAnswer: e.markingGuide?.sampleAnswer || "",
+                alsoAccept: Array.isArray(e.markingGuide?.alsoAccept) ? e.markingGuide.alsoAccept : [],
+            },
+        }));
+    } catch (err) {
+        console.error(`[Marking Import] Failed to extract marking page ${pageNum}:`, err?.message || err);
+        return [];
     }
-
-    if (!raw) {
-      console.error("[Marking Import] Output blocks:", JSON.stringify(blocks, null, 2));
-      throw new Error("No JSON returned (no json or output_text blocks)");
-    }
-
-    const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
-    const entries = Array.isArray(parsed.entries) ? parsed.entries : [];
-
-    return entries.map((e) => ({
-      number: String(e.number || "").trim(),
-      maxPoints: Number.isFinite(Number(e.maxPoints)) ? Number(e.maxPoints) : undefined,
-      type: ["mcq", "short", "extended"].includes(e.type) ? e.type : undefined,
-      markingGuide: {
-        criteriaText: e.markingGuide?.criteriaText || "",
-        sampleAnswer: e.markingGuide?.sampleAnswer || "",
-        alsoAccept: Array.isArray(e.markingGuide?.alsoAccept) ? e.markingGuide.alsoAccept : [],
-      },
-    }));
-  } catch (err) {
-    console.error(`[Marking Import] Failed to extract marking page ${pageNum}:`, err?.message || err);
-    return [];
-  }
 }
 
 
 function letterToChoiceIndex(letter) {
-  const L = String(letter || "").trim().toUpperCase();
-  if (L === "A") return 0;
-  if (L === "B") return 1;
-  if (L === "C") return 2;
-  if (L === "D") return 3;
-  return null;
+    const L = String(letter || "").trim().toUpperCase();
+    if (L === "A") return 0;
+    if (L === "B") return 1;
+    if (L === "C") return 2;
+    if (L === "D") return 3;
+    return null;
 }
 
 // Extract a single MCQ answer letter from marking guide sampleAnswer text.
 // Examples it handles: "B", "(B)", "Answer: B", "Option B", "B.", "B)"
 function extractMcqAnswerLetter(text) {
-  const s = String(text || "").trim();
-  if (!s) return null;
+    const s = String(text || "").trim();
+    if (!s) return null;
 
-  // If it's literally just a letter
-  if (/^[ABCD]$/i.test(s)) return s.toUpperCase();
+    // If it's literally just a letter
+    if (/^[ABCD]$/i.test(s)) return s.toUpperCase();
 
-  // Common patterns
-  const m =
-    s.match(/\b(?:answer|ans)\s*[:\-]?\s*\(?([ABCD])\)?\b/i) ||
-    s.match(/\boption\s*\(?([ABCD])\)?\b/i) ||
-    s.match(/^\s*\(?\s*([ABCD])\s*\)?\s*[\.\):\-]?\s*$/i) ||
-    s.match(/\b\(?([ABCD])\)?\b/i);
+    // Common patterns
+    const m =
+        s.match(/\b(?:answer|ans)\s*[:\-]?\s*\(?([ABCD])\)?\b/i) ||
+        s.match(/\boption\s*\(?([ABCD])\)?\b/i) ||
+        s.match(/^\s*\(?\s*([ABCD])\s*\)?\s*[\.\):\-]?\s*$/i) ||
+        s.match(/\b\(?([ABCD])\)?\b/i);
 
-  return m ? m[1].toUpperCase() : null;
+    return m ? m[1].toUpperCase() : null;
 }
 
 
@@ -224,59 +229,83 @@ function extractMcqAnswerLetter(text) {
  * - Optional: attach SECTION_GENERAL rubric to extended/short if question-specific missing.
  */
 function attachMarkingToQuestions(questions, markingMap) {
-  const sectionGeneral = markingMap.get("section_general");
+    const sectionGeneral = markingMap.get("section_general");
 
-  return (questions || []).map((q) => {
-    const key = normalizeNumber(q.number);
-    const m = markingMap.get(key);
+    return (questions || []).map((q) => {
+        const key = normalizeNumber(q.number);
+        const m = markingMap.get(key);
 
-    const merged = { ...q };
+        const merged = { ...q };
 
-    // Ensure markingGuide exists
-    merged.markingGuide = merged.markingGuide || {
-      criteriaText: "",
-      sampleAnswer: "",
-      alsoAccept: [],
-    };
+        // Ensure markingGuide exists
+        merged.markingGuide = merged.markingGuide || {
+            criteriaText: "",
+            sampleAnswer: "",
+            alsoAccept: [],
+        };
 
-    if (m) {
-      if (Number.isFinite(m.maxPoints)) merged.maxPoints = m.maxPoints;
-      if (m.type) merged.type = m.type;
+        if (m) {
+            if (Number.isFinite(m.maxPoints)) merged.maxPoints = m.maxPoints;
+            if (m.type) merged.type = m.type;
 
-      // Merge markingGuide text (prefer marking guide if it has content)
-      if (m.markingGuide?.criteriaText) {
-        merged.markingGuide.criteriaText =
-          m.markingGuide.criteriaText || merged.markingGuide.criteriaText || "";
-      }
-      if (m.markingGuide?.sampleAnswer) {
-        merged.markingGuide.sampleAnswer =
-          m.markingGuide.sampleAnswer || merged.markingGuide.sampleAnswer || "";
-      }
+            // Merge markingGuide text (prefer marking guide if it has content)
+            if (m.markingGuide?.criteriaText) {
+                merged.markingGuide.criteriaText =
+                    m.markingGuide.criteriaText || merged.markingGuide.criteriaText || "";
+            }
+            if (m.markingGuide?.sampleAnswer) {
+                merged.markingGuide.sampleAnswer =
+                    m.markingGuide.sampleAnswer || merged.markingGuide.sampleAnswer || "";
+            }
 
-      const alsoA = new Set([
-        ...(Array.isArray(merged.markingGuide.alsoAccept) ? merged.markingGuide.alsoAccept : []),
-        ...(Array.isArray(m.markingGuide?.alsoAccept) ? m.markingGuide.alsoAccept : []),
-      ]);
-      merged.markingGuide.alsoAccept = Array.from(alsoA);
+            const alsoA = new Set([
+                ...(Array.isArray(merged.markingGuide.alsoAccept) ? merged.markingGuide.alsoAccept : []),
+                ...(Array.isArray(m.markingGuide?.alsoAccept) ? m.markingGuide.alsoAccept : []),
+            ]);
+            merged.markingGuide.alsoAccept = Array.from(alsoA);
 
-      // ✅ NEW: If MCQ marking only gives letter, infer correctChoiceIndex
-      if (merged.type === "mcq" && (merged.correctChoiceIndex == null)) {
-        const letter = extractMcqAnswerLetter(merged.markingGuide.sampleAnswer);
-        const idx = letterToChoiceIndex(letter);
+            // ✅ NEW: If MCQ marking only gives letter, infer correctChoiceIndex
+            if (merged.type === "mcq" && (merged.correctChoiceIndex == null)) {
+                const letter = extractMcqAnswerLetter(merged.markingGuide.sampleAnswer);
+                const idx = letterToChoiceIndex(letter);
 
-        // Only set if it looks valid AND we have choices (optional but safer)
-        if (idx != null) {
-          merged.correctChoiceIndex = idx;
+                // Only set if it looks valid AND we have choices (optional but safer)
+                if (idx != null) {
+                    merged.correctChoiceIndex = idx;
+                }
+            }
+        } else if (sectionGeneral && !merged.markingGuide?.criteriaText) {
+            // fallback: general rubric (common in English-style marking guides)
+            merged.markingGuide.criteriaText = sectionGeneral.markingGuide?.criteriaText || "";
         }
-      }
-    } else if (sectionGeneral && !merged.markingGuide?.criteriaText) {
-      // fallback: general rubric (common in English-style marking guides)
-      merged.markingGuide.criteriaText = sectionGeneral.markingGuide?.criteriaText || "";
+
+        return merged;
+    });
+}
+
+
+async function extractQuestionsWithRetry(image, pageNum) {
+    // First pass: fast + cheap
+    const first = await extractQuestionsFromPage(image, pageNum, {
+        detail: "low",
+        maxTokens: 800,
+    });
+
+    // Retry only if suspiciously empty
+    if (!first || first.length === 0) {
+        console.log(
+            `[Assessment Import] Page ${pageNum} empty on first pass, retrying high-detail...`
+        );
+
+        return await extractQuestionsFromPage(image, pageNum, {
+            detail: "high",
+            maxTokens: 2200,
+        });
     }
 
-    return merged;
-  });
+    return first;
 }
+
 
 /**
  * Main Entry Point: Build Assessment from Images
@@ -316,12 +345,12 @@ export async function buildAssessmentFromImages(paperBuffer, markingBuffer, opti
     const pageResults = await runWithConcurrency(
         paperImages.map((img, idx) => ({ image: img, pageNum: idx + 1 })),
         async ({ image, pageNum }) => {
-            console.log(`[Assessment Import] Processing page ${pageNum}/${paperImages.length}.`);
-            return await extractQuestionsFromPage(image, pageNum); // ✅ no markingImages here
+            console.log(`[Assessment Import] Processing page ${pageNum}/${paperImages.length}...`);
+            return await extractQuestionsWithRetry(image, pageNum);
         },
-        MG_EXTRACT_CONCURRENCY
-
+        EXTRACTION_CONCURRENCY
     );
+
 
     const allQuestions = pageResults.flat();
     console.log(`[Assessment Import] Raw extraction: ${allQuestions.length} question entries`);
@@ -354,9 +383,12 @@ export async function buildAssessmentFromImages(paperBuffer, markingBuffer, opti
 /**
  * Extract questions from a single page (GPT-5, Responses API)
  */
-async function extractQuestionsFromPage(pageImage, pageNum) {
-    // Debug / cost-safe mode: only the page image
-    // Once stable, you can add markingImages.slice(0, 1) back in selectively.
+async function extractQuestionsFromPage(pageImage, pageNum, opts = {}) {
+    const {
+        detail = Q_FIRST_PASS_DETAIL,
+        maxTokens = Q_FIRST_PASS_MAX_TOKENS,
+    } = opts;
+
     const images = [pageImage];
 
     const systemPrompt = `You are extracting exam questions from page ${pageNum} of an exam paper.
@@ -414,7 +446,7 @@ Output JSON:
     try {
         const response = await getClient().responses.create({
             model: "gpt-5",
-            instructions: systemPrompt, // ✅ put system prompt here
+            instructions: systemPrompt,
             input: [
                 {
                     role: "user",
@@ -422,13 +454,13 @@ Output JSON:
                         { type: "input_text", text: `Extract all questions from page ${pageNum}. Return ONLY JSON.` },
                         ...images.map(img => ({
                             type: "input_image",
-                            image_url: `data:image/png;base64,${img}`, // ✅ string
-                            // detail: "auto", // optional if supported
-                        }))
-                    ]
-                }
+                            image_url: `data:image/png;base64,${img}`,
+                            detail,
+                        })),
+                    ],
+                },
             ],
-            max_output_tokens: 6000,
+            max_output_tokens: maxTokens,
             text: {
                 format: {
                     type: "json_schema",
@@ -919,178 +951,6 @@ If no NEW main questions start here, return {"starts": []}.`;
     } catch (err) {
         console.error(`[Assessment Import] Scan batch failed for page ${globalStartIndex}:`, err.message);
         return [];
-    }
-}
-
-/**
- * Extract a single question group (Main Q + Subsections) + Rubric
- */
-async function extractQuestionGroup(group, markingImages) {
-    const allImages = [...group.pages, ...markingImages];
-    const imageContent = allImages.map(img => ({
-        type: "image_url",
-        image_url: { url: `data:image/png;base64,${img}`, detail: "high" } // High detail for extraction
-    }));
-
-    const systemPrompt = `You are extracting Question ${group.mainNumber} and ALL its parts from an exam paper.
-
-TASK: Extract Question ${group.mainNumber} and all sub-parts from the provided images.
-
-CRITICAL NUMBERING RULES:
-- Main question: "${group.mainNumber}"
-- Subsections use parent number: "${group.mainNumber}a", "${group.mainNumber}b", "${group.mainNumber}c"
-- Sub-subsections: "${group.mainNumber}a(i)", "${group.mainNumber}a(ii)"
-- NEVER use sequential "1, 2, 3" for subsections - they must include parent number!
-
-WRONG: "1", "2", "3" for subsections of Question ${group.mainNumber}
-CORRECT: "${group.mainNumber}a", "${group.mainNumber}b", "${group.mainNumber}c"
-
-QUESTION TYPE DETECTION:
-- "mcq": Has options A, B, C, D or similar multiple choices. Extract choices array.
-- "short": 1-3 marks, requires brief answer (word, phrase, short sentence, calculation result)
-- "extended": 4+ marks, requires detailed response, essay, multi-step proof, or explanation
-
-For MCQs:
-- Extract "choices" as array: ["Option A text", "Option B text", "Option C text", "Option D text"]
-- Set "correctChoiceIndex": 0 for A, 1 for B, 2 for C, 3 for D (if answer is in marking scheme)
-
-MARKING GUIDE EXTRACTION:
-- Extract criteria from the marking scheme images provided
-- Include point allocation (e.g., "1 mark for method, 1 mark for correct answer")
-- Include sample/model answers when available
-- Include alternative acceptable answers in "alsoAccept" array
-
-MATH & EQUATIONS:
-- Preserve mathematical notation as clearly as possible
-- Use standard notation: x², √, ∫, π, ≤, ≥, ≠
-- For fractions, use format like "3/4" or "\\frac{3}{4}"
-
-Output JSON:
-{
-  "questions": [
-    {
-      "number": "${group.mainNumber}a",
-      "type": "mcq" | "short" | "extended",
-      "prompt": "Full question text including any context",
-      "maxPoints": number,
-      "markingGuide": {
-        "criteriaText": "How to award marks",
-        "sampleAnswer": "Model answer",
-        "alsoAccept": ["Alternative answer 1", "Alternative answer 2"]
-      },
-      "choices": ["A option", "B option", "C option", "D option"],
-      "correctChoiceIndex": 0 | 1 | 2 | 3 | null
-    }
-  ]
-}`;
-
-    try {
-        const response = await getClient().chat.completions.create({
-            model: "gpt-4o",
-            messages: [
-                { role: "system", content: systemPrompt },
-                { role: "user", content: [{ type: "text", text: `Extract Question ${group.mainNumber}.` }, ...imageContent] }
-            ],
-            response_format: {
-                type: "json_schema",
-                json_schema: {
-                    name: "question_extraction",
-                    schema: {
-                        type: "object",
-                        properties: {
-                            questions: {
-                                type: "array",
-                                items: {
-                                    type: "object",
-                                    properties: {
-                                        number: { type: "string" },
-                                        type: { type: "string", enum: ["mcq", "short", "extended"] },
-                                        prompt: { type: "string" },
-                                        maxPoints: { type: "number" },
-                                        markingGuide: {
-                                            type: "object",
-                                            properties: {
-                                                criteriaText: { type: "string" },
-                                                sampleAnswer: { type: "string" },
-                                                alsoAccept: { type: "array", items: { type: "string" } }
-                                            },
-                                            required: ["criteriaText", "sampleAnswer", "alsoAccept"]
-                                        },
-                                        choices: { type: "array", items: { type: "string" } },
-                                        correctChoiceIndex: { type: ["number", "null"] }
-                                    },
-                                    required: ["number", "type", "prompt", "maxPoints", "markingGuide", "choices", "correctChoiceIndex"]
-                                }
-                            }
-                        },
-                        required: ["questions"]
-                    }
-                }
-            },
-            temperature: 0
-        });
-
-        const parsed = JSON.parse(response.choices[0].message.content);
-        return (parsed.questions || []).map(q => normalizeQuestion(q, group.mainNumber));
-    } catch (err) {
-        console.error(`[Assessment Import] Failed to extract Q${group.mainNumber}:`, err.message);
-        return [];
-    }
-}
-
-/**
- * Fallback: Single Request Mode
- */
-async function processSingleRequest(paperImages, markingImages, title, subject) {
-    // ... [Same logic as before but with reduced scale from pdfToImages]
-    // Consolidating code for brevity, assuming similar to previous "Single Request" implementation
-    // but using the prompt structure requested.
-
-    // For now, let's keep it simple: if scan fails, try one big request for everything.
-    const allImages = [...paperImages, ...markingImages];
-    const imageContent = allImages.map(img => ({
-        type: "image_url",
-        image_url: { url: `data:image/png;base64,${img}`, detail: "auto" }
-    }));
-
-    const systemPrompt = `Extract ALL questions from this exam paper with sub-parts.
-
-CRITICAL NUMBERING:
-- Main questions: "1", "2", "3"
-- Subsections include parent: "1a", "1b", "2a", "2b"
-- NEVER use "1", "2", "3" for subsections - use "1a", "1b" format
-
-QUESTION TYPES:
-- "mcq": Multiple choice with options A, B, C, D. Extract choices array and correctChoiceIndex (0=A, 1=B, etc.)
-- "short": 1-3 marks, brief answers
-- "extended": 4+ marks, detailed responses
-
-Extract marking criteria when visible.
-
-Output JSON: { "questions": [...] }`;
-
-    // (Using simplified prompt for fallback)
-    try {
-        const response = await getClient().chat.completions.create({
-            model: "gpt-4o",
-            messages: [
-                { role: "system", content: systemPrompt },
-                { role: "user", content: [{ type: "text", text: "Extract all questions." }, ...imageContent] }
-            ],
-            response_format: { type: "json_object" }, // Using object mode for flexibility in fallback
-            temperature: 0
-        });
-        // Note: Ideally use Schema, but for fallback JSON mode is safer if schema token limit is risky
-        const parsed = JSON.parse(response.choices[0].message.content);
-        // Expecting { questions: [...] } structure
-        return {
-            title,
-            subject,
-            questions: (parsed.questions || []).map(q => normalizeQuestion(q))
-        };
-    } catch (err) {
-        console.error("Fallback single request failed:", err);
-        return { title, subject, questions: [] };
     }
 }
 
