@@ -88,7 +88,7 @@ function getStrictJsonFromBlocks(blocks) {
  * Marking page -> returns [{number, maxPoints, type, markingGuide}]
  */
 async function extractMarkingFromPage(pageImage, pageNum) {
-  const systemPrompt = `You are extracting MARKING GUIDE entries from page ${pageNum} of a marking guide PDF.
+    const systemPrompt = `You are extracting MARKING GUIDE entries from page ${pageNum} of a marking guide PDF.
 
 TASK:
 - Identify any question numbers/subparts referenced on this page (e.g., "11", "11a", "14d").
@@ -106,105 +106,105 @@ NUMBERING RULES:
 
 Return ONLY JSON matching the schema.`;
 
-  async function callOnce() {
-    return await getClient().responses.create({
-      model: "gpt-5",
-      instructions: systemPrompt,
-      input: [
-        {
-          role: "user",
-          content: [
-            { type: "input_text", text: `Extract marking entries from page ${pageNum}. Return ONLY JSON.` },
-            { type: "input_image", image_url: `data:image/png;base64,${pageImage}` },
-          ],
-        },
-      ],
-      max_output_tokens: 2500,
-      text: {
-        format: {
-          type: "json_schema",
-          name: "marking_entries",
-          schema: {
-            type: "object",
-            additionalProperties: false,
-            properties: {
-              entries: {
-                type: "array",
-                items: {
-                  type: "object",
-                  additionalProperties: false,
-                  properties: {
-                    number: { type: "string" },
-                    maxPoints: { type: ["number", "null"] },
-                    type: { type: ["string", "null"], enum: ["mcq", "short", "extended", null] },
-                    markingGuide: {
-                      type: "object",
-                      additionalProperties: false,
-                      properties: {
-                        criteriaText: { type: "string" },
-                        sampleAnswer: { type: "string" },
-                        alsoAccept: { type: "array", items: { type: "string" } },
-                      },
-                      required: ["criteriaText", "sampleAnswer", "alsoAccept"],
-                    },
-                  },
-                  required: ["number", "maxPoints", "type", "markingGuide"],
+    async function callOnce() {
+        return await getClient().responses.create({
+            model: "gpt-5",
+            instructions: systemPrompt,
+            input: [
+                {
+                    role: "user",
+                    content: [
+                        { type: "input_text", text: `Extract marking entries from page ${pageNum}. Return ONLY JSON.` },
+                        { type: "input_image", image_url: `data:image/png;base64,${pageImage}` },
+                    ],
                 },
-              },
+            ],
+            max_output_tokens: 2500,
+            text: {
+                format: {
+                    type: "json_schema",
+                    name: "marking_entries",
+                    schema: {
+                        type: "object",
+                        additionalProperties: false,
+                        properties: {
+                            entries: {
+                                type: "array",
+                                items: {
+                                    type: "object",
+                                    additionalProperties: false,
+                                    properties: {
+                                        number: { type: "string" },
+                                        maxPoints: { type: ["number", "null"] },
+                                        type: { type: ["string", "null"], enum: ["mcq", "short", "extended", null] },
+                                        markingGuide: {
+                                            type: "object",
+                                            additionalProperties: false,
+                                            properties: {
+                                                criteriaText: { type: "string" },
+                                                sampleAnswer: { type: "string" },
+                                                alsoAccept: { type: "array", items: { type: "string" } },
+                                            },
+                                            required: ["criteriaText", "sampleAnswer", "alsoAccept"],
+                                        },
+                                    },
+                                    required: ["number", "maxPoints", "type", "markingGuide"],
+                                },
+                            },
+                        },
+                        required: ["entries"],
+                    },
+                },
             },
-            required: ["entries"],
-          },
-        },
-      },
-    });
-  }
-
-  function normalizeEntries(parsed) {
-    const entries = Array.isArray(parsed?.entries) ? parsed.entries : [];
-    return entries.map((e) => ({
-      number: String(e.number || "").trim(),
-      maxPoints: Number.isFinite(Number(e.maxPoints)) ? Number(e.maxPoints) : undefined,
-      type: ["mcq", "short", "extended"].includes(e.type) ? e.type : undefined,
-      markingGuide: {
-        criteriaText: e.markingGuide?.criteriaText || "",
-        sampleAnswer: e.markingGuide?.sampleAnswer || "",
-        alsoAccept: Array.isArray(e.markingGuide?.alsoAccept) ? e.markingGuide.alsoAccept : [],
-      },
-    }));
-  }
-
-  try {
-    // Try once
-    let response = await callOnce();
-    let blocks = response.output?.flatMap((o) => o.content || []) || [];
-
-    // Only accept structured JSON block (schema output)
-    let parsed = blocks.find((b) => b.type === "json")?.json;
-
-    if (!parsed) {
-      // Optional: retry once (helps recover when model emits text instead of json block)
-      console.warn(
-        `[Marking Import] Page ${pageNum}: no json block returned. Block types: ${blocks.map(b => b.type).join(", ")}. Retrying once...`
-      );
-
-      response = await callOnce();
-      blocks = response.output?.flatMap((o) => o.content || []) || [];
-      parsed = blocks.find((b) => b.type === "json")?.json;
+        });
     }
 
-    if (!parsed) {
-      console.error(
-        `[Marking Import] Page ${pageNum}: still no json block. Blocks:`,
-        JSON.stringify(blocks, null, 2)
-      );
-      return [];
+    function normalizeEntries(parsed) {
+        const entries = Array.isArray(parsed?.entries) ? parsed.entries : [];
+        return entries.map((e) => ({
+            number: String(e.number || "").trim(),
+            maxPoints: Number.isFinite(Number(e.maxPoints)) ? Number(e.maxPoints) : undefined,
+            type: ["mcq", "short", "extended"].includes(e.type) ? e.type : undefined,
+            markingGuide: {
+                criteriaText: e.markingGuide?.criteriaText || "",
+                sampleAnswer: e.markingGuide?.sampleAnswer || "",
+                alsoAccept: Array.isArray(e.markingGuide?.alsoAccept) ? e.markingGuide.alsoAccept : [],
+            },
+        }));
     }
 
-    return normalizeEntries(parsed);
-  } catch (err) {
-    console.error(`[Marking Import] Failed to extract marking page ${pageNum}:`, err?.message || err);
-    return [];
-  }
+    try {
+        // Try once
+        let response = await callOnce();
+        let blocks = response.output?.flatMap((o) => o.content || []) || [];
+
+        // Only accept structured JSON block (schema output)
+        let parsed = blocks.find((b) => b.type === "json")?.json;
+
+        if (!parsed) {
+            // Optional: retry once (helps recover when model emits text instead of json block)
+            console.warn(
+                `[Marking Import] Page ${pageNum}: no json block returned. Block types: ${blocks.map(b => b.type).join(", ")}. Retrying once...`
+            );
+
+            response = await callOnce();
+            blocks = response.output?.flatMap((o) => o.content || []) || [];
+            parsed = blocks.find((b) => b.type === "json")?.json;
+        }
+
+        if (!parsed) {
+            console.error(
+                `[Marking Import] Page ${pageNum}: still no json block. Blocks:`,
+                JSON.stringify(blocks, null, 2)
+            );
+            return [];
+        }
+
+        return normalizeEntries(parsed);
+    } catch (err) {
+        console.error(`[Marking Import] Failed to extract marking page ${pageNum}:`, err?.message || err);
+        return [];
+    }
 }
 
 
@@ -373,6 +373,24 @@ export async function buildAssessmentFromImages(paperBuffer, markingBuffer, opti
 }
 
 
+function tryParseJsonLoose(s) {
+    if (!s) return null;
+    const t = String(s).trim();
+
+    // direct
+    try { return JSON.parse(t); } catch { }
+
+    // extract first {...last}
+    const start = t.indexOf("{");
+    const end = t.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+        const slice = t.slice(start, end + 1);
+        try { return JSON.parse(slice); } catch { }
+    }
+    return null;
+}
+
+
 /**
  * Extract questions from a single page (GPT-5, Responses API)
  */
@@ -502,37 +520,27 @@ Output JSON:
             }
         });
 
-        // ✅ Robust GPT-5 Responses API parsing (REQUIRED)
         const blocks = response.output?.flatMap(o => o.content || []) || [];
 
-        // Debug once if needed
-        console.log(
-            `[Assessment Import] Page ${pageNum} GPT blocks:`,
-            blocks.map(b => b.type)
-        );
+        // 1) Prefer structured JSON block
+        let parsed = blocks.find(b => b.type === "json")?.json;
 
-        // 1) Prefer structured JSON output
-        let raw = blocks.find(b => b.type === "json")?.json;
-
-        // 2) Fallback to output_text
-        if (!raw) {
-            raw = blocks
+        // 2) Otherwise, parse output_text as JSON (even if it's not a json block)
+        if (!parsed) {
+            const text = blocks
                 .filter(b => b.type === "output_text")
                 .map(b => b.text)
                 .join("");
+            parsed = tryParseJsonLoose(text);
         }
 
-        // 3) Hard fail if nothing returned
-        if (!raw) {
-            console.error(
-                `[Assessment Import] No usable output on page ${pageNum}`,
-                JSON.stringify(blocks, null, 2)
-            );
-            throw new Error("No JSON returned (no json or output_text blocks)");
+        if (!parsed) {
+            console.error("[Marking Import] Output blocks:", JSON.stringify(blocks, null, 2));
+            throw new Error("No parseable JSON returned");
         }
 
-        // 4) Parse safely
-        const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+        const entries = Array.isArray(parsed.entries) ? parsed.entries : [];
+
 
         return (parsed.questions || []).map(q => normalizeQuestion(q));
 
