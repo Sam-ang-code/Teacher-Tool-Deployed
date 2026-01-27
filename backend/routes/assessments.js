@@ -81,13 +81,13 @@ router.post(
       console.log(`[Assessment Import] Using Smart Text-Based Import`);
 
       // Use smart text-based import (falls back to vision for scanned PDFs)
-      const aiAssessment = await buildAssessmentSmart(
+      const parsed = await buildAssessmentHybrid(
         paperBuf,
         markingBuf,
         { title: title || "Imported exam", subject }
       );
 
-      if (!aiAssessment || !Array.isArray(aiAssessment.questions)) {
+      if (!parsed || !Array.isArray(parsed.questions)) {
         return res
           .status(500)
           .json({ error: "AI did not return a valid questions[] array" });

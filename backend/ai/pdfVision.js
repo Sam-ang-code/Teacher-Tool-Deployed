@@ -316,7 +316,7 @@ export async function buildAssessmentFromImages(paperBuffer, markingBuffer, opti
 
     let markingImages = [];
     if (markingBuffer) {
-        markingImages = await pdfToImages(markingBuffer, 1.2);
+        markingImages = await pdfToImages(markingBuffer, 1.6);
     }
 
     console.log(
