@@ -74,29 +74,8 @@ export async function buildAssessmentHybrid({
      4. AI enrichment (ONLY if needed)
      ========================= */
 
-  const questionsNeedingAI = mergedQuestions.filter(
-    q => q.needsReview || q.type === "extended"
-  );
+  const finalQuestions = mergedQuestions;
 
-  const finalQuestions = mergedQuestions.map(q => {
-    const enriched = enrichedMap[q.number];
-
-    if (!enriched) return q;
-
-    return {
-      ...q,
-      rubric: q.rubric || enriched.rubric,
-      markingGuide: {
-        criteriaText:
-          q.markingGuide.criteriaText || enriched.criteriaText,
-        sampleAnswer:
-          q.markingGuide.sampleAnswer || enriched.sampleAnswer,
-        alsoAccept: enriched.alsoAccept || [],
-      },
-      rubricSource: q.rubricSource === "official" ? "official" : "assumed",
-      needsReview: q.rubricSource !== "official",
-    };
-  });
 
 
   // Optional: page metadata map (safe default for now)
