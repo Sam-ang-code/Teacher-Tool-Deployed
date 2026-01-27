@@ -5,7 +5,8 @@ import multer from "multer";
 
 import Assessment from "../models/Assessment.js";
 import Submission from "../models/Submission.js";
-import { buildAssessmentSmart } from "../ai/pdfTextParser.js";
+import { buildAssessmentHybrid } from "../ai/assessmentImport.js";
+
 
 // ✅ Auth (fix CJS->ESM mismatch by importing as ESM)
 import { requireAuth } from "./middleware.js";
@@ -81,11 +82,12 @@ router.post(
       console.log(`[Assessment Import] Using Smart Text-Based Import`);
 
       // Use smart text-based import (falls back to vision for scanned PDFs)
-      const parsed = await buildAssessmentHybrid(
-        paperBuf,
-        markingBuf,
-        { title: title || "Imported exam", subject }
-      );
+      const parsed = await buildAssessmentHybrid({
+        examPdfBuffer: paperBuf,
+        markingPdfBuffer: markingBuf,
+        title: title || "Imported exam",
+        subject,
+      });
 
       if (!parsed || !Array.isArray(parsed.questions)) {
         return res
@@ -96,9 +98,9 @@ router.post(
       const assessment = await Assessment.create({
         teacherId: req.teacherId,
         classroomId,
-        title: aiAssessment.title || title || "Imported exam",
-        subject: aiAssessment.subject || subject,
-        questions: aiAssessment.questions,
+        title: parsed.title || title || "Imported exam",
+        subject: parsed.subject || subject,
+        questions: parsed.questions,
       });
 
       res.json(assessment);

@@ -1,7 +1,6 @@
 import { parseExamQuestions } from "./regexQuestionParser.js";
 import { parseMarkingGuide } from "./regexMarkingGuideParser.js";
-import { extractTextFromPdf } from "../utils/pdfTextParser.js";
-import { enrichQuestionsWithAI } from "./questionEnrichmentAI.js";
+import { extractPdfText as extractTextFromPdf } from "../ai/pdfTextParser.js";
 import { needsVision } from "./visionGate.js";
 import { extractDiagramsForPage } from "./diagramExtractor.js";
 
@@ -20,11 +19,9 @@ export async function buildAssessmentHybrid({
      ========================= */
 
   const examText = await extractTextFromPdf(examPdfBuffer);
-  const markingText = await extractTextFromPdf(markingPdfBuffer);
+  const markingText = markingPdfBuffer ? await extractTextFromPdf(markingPdfBuffer) : "";
 
-  if (!examText || !markingText) {
-    throw new Error("Failed to extract text from PDFs");
-  }
+  if (!examText) throw new Error("Failed to extract text from exam PDF");
 
   /* =========================
      2. Deterministic parsing
@@ -65,7 +62,7 @@ export async function buildAssessmentHybrid({
           ? rubric.correctChoiceIndex
           : null,
 
-      rubricSource: rubric ? "official" : "missing",
+      rubricSource: rubric ? (rubric.rubricSource || "official") : "missing",
       structureSource: q.structureSource,
       confidence: q.confidence,
 
@@ -80,12 +77,6 @@ export async function buildAssessmentHybrid({
   const questionsNeedingAI = mergedQuestions.filter(
     q => q.needsReview || q.type === "extended"
   );
-
-  let enrichedMap = {};
-
-  if (questionsNeedingAI.length > 0) {
-    enrichedMap = await enrichQuestionsWithAI(questionsNeedingAI);
-  }
 
   const finalQuestions = mergedQuestions.map(q => {
     const enriched = enrichedMap[q.number];
@@ -161,14 +152,6 @@ function inferQuestionType(q) {
   if (p.length > 250) return "extended";
   return "short";
 }
-
-questions
-  .filter(q => q.type === "mcq")
-  .map(q => ({
-    number: q.number,
-    correctChoiceIndex: q.correctChoiceIndex,
-    needsReview: q.needsReview,
-  }));
 
 
 function inheritSharedRubrics(questions, rubricIndex) {
