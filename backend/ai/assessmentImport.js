@@ -142,35 +142,18 @@ export async function buildAssessmentHybrid({
 function inferQuestionType(q, rubric) {
   const p = String(q.prompt || "");
 
-  // If MG provided an MCQ key, that is authoritative.
   if (typeof rubric?.correctChoiceIndex === "number") return "mcq";
 
-  // Multi-select phrasing
-  if (/\b(select|choose)\s+(two|three|2|3|4)\b/i.test(p) && looksLikeChoices(p)) {
-    return "multi_select";
-  }
+  const looksMcq =
+    (/\bA[\)\.]\s+/.test(p) && /\bB[\)\.]\s+/.test(p)) ||
+    /\boption\s+[ABCD]\b/i.test(p) ||
+    /which of the following/i.test(p);
 
-  // True/False
-  if (/\b(true|false)\b/i.test(p) && looksLikeTrueFalse(p)) {
-    return "true_false";
-  }
-
-  // Single-choice MCQ patterns
-  if (looksLikeChoices(p) && (mentionsWhichFollowing(p) || hasOptionLabels(p))) {
-    return "mcq";
-  }
-
-  // Numeric / response instructions (still basically short)
-  if (/\b(round|correct to|decimal places|significant figures|nearest)\b/i.test(p)) {
-    return "numeric";
-  }
-
-  // Extended vs short heuristic
+  if (looksMcq) return "mcq";
   if (p.length > 250) return "extended";
-  if (p.length > 0) return "short";
-
-  return "unknown";
+  return "short";
 }
+
 
 function mentionsWhichFollowing(p) {
   return /which of the following/i.test(p) || /which statement/i.test(p);
