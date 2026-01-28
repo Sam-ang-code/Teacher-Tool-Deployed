@@ -3,10 +3,10 @@
  *
  * Responsibilities:
  * - Split marking guide by Question number and subquestion
- * - Extract criteria text
+ * - Extract criteria text (default mode if no header exists)
  * - Extract sample answers when present
- * - Extract max marks
- * - Extract Section I multiple-choice answer key (Q1–Q10)
+ * - Extract max marks (with safer heuristics)
+ * - Best-effort: extract Section I multiple-choice answer key (Q1–Q10) if present
  *
  * NO AI. NO ASSUMPTIONS.
  */
@@ -15,27 +15,45 @@
    REGEX DEFINITIONS
    ======================= */
 
-// Detect "Question 14", "Question 14 (a)", "Question 14 (i)" ANYWHERE in a line
-const QUESTION_ANYWHERE =
-    /Question\s+(\d+)(?:\s*\(([a-z]|[ivxlcdm]+)\))?/i;
+// Hard stop: mapping grid / syllabus outcomes tables
+const STOP_PARSING =
+    /(Mapping\s+Grid|Syllabus\s+outcomes|Question\s+Marks\s+Content)/i;
 
+// Page noise
+const PAGE_NOISE =
+    /\bPage\s+\d+\s+of\s+\d+\b/i;
+
+// Detect question headers (common forms)
+// 1) "Question 14" / "Question 14 (a)" / "Question 14 (i)"
+const QUESTION_HEADER_1 =
+    /\bQuestion\s+(\d+)(?:\s*\(([a-h]|[ivxlcdm]+)\))?\b/i;
+
+// 2) "14 (a)" / "11 (b)" etc (seen in some extracted marking guide text)
+const QUESTION_HEADER_2 =
+    /^\s*(\d+)\s*\(([a-h]|[ivxlcdm]+)\)\b/i;
+
+// Criteria / Sample answer headers
 const CRITERIA_HEADER =
     /^(Criteria|Marking\s+criteria)\b/i;
 
 const SAMPLE_ANSWER_HEADER =
     /^Sample\s+answer\b/i;
 
+// Marks
 const MARK_LINE =
     /^\s*(\d+)\s*$/;
 
 const MAX_MARKS_INLINE =
     /\bMax\s+marks?\b\s*:?\s*(\d+)\b/i;
 
+// Inline marks, but only use when the line looks like a header/label
 const MARKS_INLINE =
     /\b(\d+)\s*marks?\b/i;
 
+// Junk
 const JUNK_LINE =
-    /^(©|NESA|New\s+South\s+Wales|Board\s+of\s+Studies|Blank\s+Page)/i;
+    /^(©|NESA|New\s+South\s+Wales|Board\s+of\s+Studies|Blank\s+Page)\b/i;
+
 
 /* =======================
    MAIN
@@ -51,7 +69,7 @@ export function parseMarkingGuide(rawText) {
 
     const rubricMap = {};
 
-    // 1) MCQ answer key
+    // 1) Optional MCQ key (best effort)
     const mcqKey = extractMcqAnswerKey(lines);
     for (const [qNum, idx] of Object.entries(mcqKey)) {
         rubricMap[qNum] = {
@@ -70,14 +88,16 @@ export function parseMarkingGuide(rawText) {
         const line = raw.trim();
         if (!line) continue;
 
-        // DO NOT skip the whole line before extracting Question headers,
-        // because "Question 12" can appear inside page header text.
+        // Stop when we hit mapping-grid style tables
+        if (STOP_PARSING.test(line)) break;
 
-        /* ---------- QUESTION HEADER (anywhere) ---------- */
-        const qMatch = line.match(QUESTION_ANYWHERE);
-        if (qMatch) {
-            const qNum = qMatch[1];
-            const sub = qMatch[2] ? String(qMatch[2]).toLowerCase() : null;
+        // Remove common page noise
+        if (PAGE_NOISE.test(line)) continue;
+
+        // QUESTION HEADER detection first (before junk skipping)
+        const header = parseQuestionHeader(line);
+        if (header) {
+            const { qNum, sub } = header;
             currentKey = sub ? `${qNum}${sub}` : qNum;
 
             rubricMap[currentKey] = rubricMap[currentKey] || {
@@ -88,15 +108,17 @@ export function parseMarkingGuide(rawText) {
                 correctChoiceIndex: null,
             };
 
-            mode = null;
+            // Critical fix:
+            // If the guide doesn't explicitly say "Criteria", we still treat following lines as criteria
+            mode = "criteria";
             continue;
         }
 
-        // Now skip junk
+        // Skip junk after header detection
         if (JUNK_LINE.test(line)) continue;
         if (!currentKey) continue;
 
-        /* ---------- MODES ---------- */
+        // Mode switches
         if (CRITERIA_HEADER.test(line)) {
             mode = "criteria";
             continue;
@@ -107,21 +129,30 @@ export function parseMarkingGuide(rawText) {
             continue;
         }
 
-        /* ---------- MARKS ---------- */
+        // Marks extraction (safer)
         const inlineMax = line.match(MAX_MARKS_INLINE);
         if (inlineMax) {
             const marks = Number(inlineMax[1]);
-            if (Number.isFinite(marks)) rubricMap[currentKey].maxPoints ??= marks;
+            if (Number.isFinite(marks) && marks >= 0 && marks <= 20) {
+                rubricMap[currentKey].maxPoints ??= marks;
+            }
             continue;
         }
 
+        // Only trust inline "X marks" if it's short / label-like
         const inlineMarks = line.match(MARKS_INLINE);
         if (inlineMarks) {
             const marks = Number(inlineMarks[1]);
-            if (Number.isFinite(marks)) rubricMap[currentKey].maxPoints ??= marks;
-            // don't continue; sometimes the line contains useful text
+            const looksLikeLabel =
+                line.length <= 40 || /^(\d+)\s*marks?\b/i.test(line) || /\bmarks?\b\s*:?\s*\d+\b/i.test(line);
+
+            if (looksLikeLabel && Number.isFinite(marks) && marks >= 0 && marks <= 20) {
+                rubricMap[currentKey].maxPoints ??= marks;
+            }
+            // don't return; line may still have text
         }
 
+        // Standalone mark line
         const markMatch = line.match(MARK_LINE);
         if (markMatch) {
             const marks = Number(markMatch[1]);
@@ -131,21 +162,55 @@ export function parseMarkingGuide(rawText) {
             }
         }
 
-        /* ---------- CONTENT ---------- */
-        if (mode === "criteria") {
-            rubricMap[currentKey].criteriaText +=
-                (rubricMap[currentKey].criteriaText ? " " : "") + line;
-        } else if (mode === "sample") {
+        // Content accumulation
+        if (mode === "sample") {
             rubricMap[currentKey].sampleAnswer +=
                 (rubricMap[currentKey].sampleAnswer ? " " : "") + line;
+        } else {
+            // default: criteria
+            rubricMap[currentKey].criteriaText +=
+                (rubricMap[currentKey].criteriaText ? " " : "") + line;
         }
     }
 
     return cleanRubrics(rubricMap);
 }
 
+
 /* =======================
-   MCQ KEY
+   QUESTION HEADER PARSER
+   ======================= */
+
+function parseQuestionHeader(line) {
+    // Try both header styles
+    let m = line.match(QUESTION_HEADER_2);
+    if (m) {
+        return { qNum: String(Number(m[1])), sub: normalizeSub(m[2]) };
+    }
+
+    m = line.match(QUESTION_HEADER_1);
+    if (m) {
+        const qNum = String(Number(m[1]));
+        const sub = m[2] ? normalizeSub(m[2]) : null;
+        return { qNum, sub };
+    }
+
+    return null;
+}
+
+function normalizeSub(subRaw) {
+    const s = String(subRaw || "").toLowerCase();
+
+    // Only allow a–h or roman numerals
+    if (/^[a-h]$/.test(s)) return s;
+    if (/^[ivxlcdm]+$/.test(s)) return s;
+
+    return null;
+}
+
+
+/* =======================
+   MCQ KEY (BEST EFFORT)
    ======================= */
 
 function extractMcqAnswerKey(lines) {
@@ -168,10 +233,11 @@ function extractMcqAnswerKey(lines) {
         }
         if (!inKey) continue;
 
-        if (/^Section\s+II\b/i.test(line) || /^Section\s+III\b/i.test(line)) break;
+        if (/^Section\s+II\b/i.test(line) || /^Section\s+III\b/i.test(line) || STOP_PARSING.test(line)) break;
         if (/^Question\s+Answer\b/i.test(line)) continue;
 
-        const exact = line.match(/^\s*(\d{1,3})\s*([ABCD])\s*$/i);
+        // "1 B" per line
+        const exact = line.match(/^\s*(\d{1,2})\s*([ABCD])\s*$/i);
         if (exact) {
             const qn = String(Number(exact[1]));
             const idx = letterToIndex(exact[2]);
@@ -179,7 +245,8 @@ function extractMcqAnswerKey(lines) {
             continue;
         }
 
-        const re = /(\d{1,3})\s*([ABCD])/gi;
+        // Packed formats "1B 2C 3A"
+        const re = /(\d{1,2})\s*([ABCD])/gi;
         let m;
         while ((m = re.exec(line)) !== null) {
             const qn = String(Number(m[1]));
@@ -208,14 +275,17 @@ function indexToLetter(idx) {
     return "";
 }
 
+
 /* =======================
    CLEANUP
    ======================= */
 
 function cleanRubrics(map) {
     const out = {};
+
     for (const key of Object.keys(map)) {
         const r = map[key];
+
         out[key] = {
             criteriaText: String(r.criteriaText || "").replace(/\s+/g, " ").trim(),
             sampleAnswer: String(r.sampleAnswer || "").replace(/\s+/g, " ").trim(),
@@ -224,5 +294,6 @@ function cleanRubrics(map) {
             correctChoiceIndex: typeof r.correctChoiceIndex === "number" ? r.correctChoiceIndex : null,
         };
     }
+
     return out;
 }
