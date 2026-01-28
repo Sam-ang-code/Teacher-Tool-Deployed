@@ -218,6 +218,11 @@ function extractMcqAnswerKey(lines) {
     let inSectionI = false;
     let inKey = false;
 
+    // NEW: handle split lines like:
+    // "5"
+    // "B"
+    let pendingQn = null;
+
     for (const raw of lines) {
         const line = raw.trim();
 
@@ -236,7 +241,30 @@ function extractMcqAnswerKey(lines) {
         if (/^Section\s+II\b/i.test(line) || /^Section\s+III\b/i.test(line) || STOP_PARSING.test(line)) break;
         if (/^Question\s+Answer\b/i.test(line)) continue;
 
-        // "1 B" per line
+        // NEW: if previous line was just "5", and this line is "B"
+        if (pendingQn !== null) {
+            const onlyLetter = line.match(/^\s*([ABCD])\s*$/i);
+            if (onlyLetter) {
+                key[pendingQn] = letterToIndex(onlyLetter[1]);
+                pendingQn = null;
+                continue;
+            }
+            // reset if next line wasn't a letter
+            pendingQn = null;
+        }
+
+        // NEW: capture line that is just a number (likely split format)
+        const onlyNumber = line.match(/^\s*(\d{1,2})\s*$/);
+        if (onlyNumber) {
+            const qn = String(Number(onlyNumber[1]));
+            // only for MCQ range (adjust if needed)
+            if (Number(qn) >= 1 && Number(qn) <= 10) {
+                pendingQn = qn;
+                continue;
+            }
+        }
+
+        // existing: "1 B"
         const exact = line.match(/^\s*(\d{1,2})\s*([ABCD])\s*$/i);
         if (exact) {
             const qn = String(Number(exact[1]));
@@ -245,7 +273,7 @@ function extractMcqAnswerKey(lines) {
             continue;
         }
 
-        // Packed formats "1B 2C 3A"
+        // existing: packed "1B 2C 3A"
         const re = /(\d{1,2})\s*([ABCD])/gi;
         let m;
         while ((m = re.exec(line)) !== null) {
@@ -257,6 +285,7 @@ function extractMcqAnswerKey(lines) {
 
     return key;
 }
+
 
 function letterToIndex(letter) {
     const up = String(letter || "").toUpperCase();
@@ -283,6 +312,7 @@ function indexToLetter(idx) {
 function cleanRubrics(map) {
     const out = {};
 
+    // Build normalized entries first
     for (const key of Object.keys(map)) {
         const r = map[key];
 
@@ -295,5 +325,26 @@ function cleanRubrics(map) {
         };
     }
 
-    return out;
+    // Return in sorted order
+    const sortedOut = {};
+    for (const k of sortRubricKeys(Object.keys(out))) {
+        sortedOut[k] = out[k];
+    }
+    return sortedOut;
+}
+
+
+function sortRubricKeys(keys) {
+    // keys like "11a", "14c", "22"
+    return keys.sort((ka, kb) => {
+        const pa = ka.match(/^(\d+)([a-z]+)?$/i);
+        const pb = kb.match(/^(\d+)([a-z]+)?$/i);
+        const na = pa ? Number(pa[1]) : Infinity;
+        const nb = pb ? Number(pb[1]) : Infinity;
+        if (na !== nb) return na - nb;
+
+        const sa = (pa && pa[2]) ? pa[2].toLowerCase() : "";
+        const sb = (pb && pb[2]) ? pb[2].toLowerCase() : "";
+        return sa.localeCompare(sb);
+    });
 }
