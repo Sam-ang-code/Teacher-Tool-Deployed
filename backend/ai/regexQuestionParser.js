@@ -33,7 +33,7 @@ const STANDALONE_MARK =
 
 // Lines we never want as content
 const JUNK_LINE =
-    /^(Office Use Only|Do NOT write|Page \d+|©|Please turn over|Blank Page)/i;
+    /^(Office Use Only|Do NOT write|Page \d+|©|Please turn over|Blank Page|This page is intentionally blank)/i;
 
 
 /* =======================
@@ -60,7 +60,8 @@ export function parseExamQuestions(rawText) {
         // Skip junk / boilerplate
         if (JUNK_LINE.test(line)) continue;
 
-        // Take out dots
+        // Skip dotted answer lines like "..............."
+        // These are NOT graphs; they are "write your answer here" lines
         if (isDotFillLine(line)) continue;
 
         /* ---------- CONTINUED PAGE ---------- */
@@ -95,7 +96,7 @@ export function parseExamQuestions(rawText) {
         /* ---------- SUBQUESTION ---------- */
         const subMatch = line.match(SUBQUESTION);
         if (subMatch && currentQuestion) {
-            const subId = subMatch[1];
+            const subId = String(subMatch[1]).toLowerCase(); // enforce consistent keys
 
             currentSub = {
                 number: `${currentQuestion.number}${subId}`,
@@ -182,9 +183,9 @@ function cleanQuestion(q) {
 }
 
 
-//Helper for taking out dots (Leftover REGEX parsing)
+// Helper for taking out dot-fill answer lines (PDF layout artifacts)
 function isDotFillLine(line) {
-    const compact = line.replace(/\s+/g, "");
+    const compact = String(line || "").replace(/\s+/g, "");
     if (compact.length < 8) return false;
     const dotCount = (compact.match(/\./g) || []).length;
     return dotCount / compact.length > 0.85;
