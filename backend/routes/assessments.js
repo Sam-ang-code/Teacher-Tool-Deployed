@@ -6,10 +6,10 @@ import os from "os";
 import crypto from "crypto";
 import multer from "multer";
 import { spawn } from "child_process";
-
 import Assessment from "../models/Assessment.js";
 import Submission from "../models/Submission.js";
 import { buildAssessmentHybrid } from "../ai/assessmentImport.js";
+import { buildAssessmentDeterministic } from "../ai/hscDeterministicImport.js";
 
 // ✅ Auth
 import { requireAuth } from "./middleware.js";
@@ -22,24 +22,8 @@ const router = express.Router();
 const TMP_UPLOADS = process.env.UPLOAD_DIR || path.join(os.tmpdir(), "uploads");
 
 // Multer storing directly to /tmp
-const upload = multer({
-  storage: multer.diskStorage({
-    destination: async (req, file, cb) => {
-      try {
-        await fs.mkdir(TMP_UPLOADS, { recursive: true });
-        cb(null, TMP_UPLOADS);
-      } catch (e) {
-        cb(e);
-      }
-    },
-    filename: (req, file, cb) => {
-      const ext = path.extname(file.originalname || ".pdf") || ".pdf";
-      const id = crypto.randomBytes(8).toString("hex");
-      cb(null, `${Date.now()}_${id}${ext}`);
-    },
-  }),
-  limits: { fileSize: 30 * 1024 * 1024 },
-});
+const upload = multer({ dest: path.join(os.tmpdir(), "uploads") });
+
 
 // ---------------------------
 // Deterministic pipeline paths
@@ -158,124 +142,32 @@ router.post(
     { name: "marking", maxCount: 1 },
   ]),
   async (req, res) => {
-    const { title, subject, classroomId } = req.body;
-    const paperFile = req.files?.paper?.[0];
-    const markingFile = req.files?.marking?.[0];
-
-    if (!paperFile) {
-      return res.status(400).json({ error: "paper PDF is required" });
-    }
-
-    const jobId = crypto.randomBytes(8).toString("hex");
-    const workDir = path.join(TMP_HSC, `job_${Date.now()}_${jobId}`);
-
-    const keepTmp = String(process.env.HSC_KEEP_TMP || "").toLowerCase() === "true";
-
     try {
-      await fs.mkdir(workDir, { recursive: true });
+      const { title, subject, classroomId } = req.body;
+      const paperFile = req.files?.paper?.[0];
+      const markingFile = req.files?.marking?.[0];
 
-      // Copy uploads into isolated job dir
-      const examPdfPath = path.join(workDir, "exam.pdf");
-      const mgPdfPath = path.join(workDir, "mg.pdf");
-
-      await fs.copyFile(paperFile.path, examPdfPath);
-      if (markingFile) await fs.copyFile(markingFile.path, mgPdfPath);
-
-      const examJsonPath = path.join(workDir, "exam.json");
-      const mgJsonPath = path.join(workDir, "mg.json");
-      const examQuestionsOutPath = path.join(workDir, "exam_questions.json");
-      const rubricOutPath = path.join(workDir, "rubric.json");
-
-      // 1) Extract exam -> JSON
-      await runCmd(PYTHON_BIN, [
-        HSC_PY,
-        "--pdf",
-        examPdfPath,
-        "--out",
-        examJsonPath,
-        "--ocr",
-        "auto",
-      ]);
-
-      // 2) Parse exam questions
-      await runCmd("node", [
-        HSC_PARSE_EXAM,
-        "--in",
-        examJsonPath,
-        "--out",
-        examQuestionsOutPath,
-      ]);
-
-      // 3) Extract & parse marking guide if provided
-      let rubricMap = {};
-      if (markingFile) {
-        await runCmd(PYTHON_BIN, [
-          HSC_PY,
-          "--pdf",
-          mgPdfPath,
-          "--out",
-          mgJsonPath,
-          "--ocr",
-          "auto",
-        ]);
-
-        await runCmd("node", [
-          HSC_PARSE_MG,
-          "--mg",
-          mgJsonPath,
-          "--out",
-          rubricOutPath,
-        ]);
-
-        rubricMap = JSON.parse(await fs.readFile(rubricOutPath, "utf-8"));
+      if (!paperFile) {
+        return res.status(400).json({ error: "paper PDF is required" });
       }
 
-      const examQuestions = JSON.parse(await fs.readFile(examQuestionsOutPath, "utf-8"));
+      const paperBuf = await fs.readFile(paperFile.path);
+      const markingBuf = markingFile ? await fs.readFile(markingFile.path) : null;
 
-      const questions = toQuestionFormat(examQuestions, rubricMap);
-
-      if (!Array.isArray(questions) || questions.length === 0) {
-        return res.status(500).json({ error: "Deterministic parser returned no questions." });
-      }
-
-      const assessment = await Assessment.create({
-        teacherId: req.teacherId,
-        classroomId,
-        title: title || "Imported exam",
-        subject,
-        questions,
-      });
-
-      res.json({
-        ...assessment.toObject(),
-        debug: {
-          usedDeterministic: true,
-          workDir,
-          hasMarking: !!markingFile,
-        },
-      });
-    } catch (err) {
-      console.error("Deterministic /import/pdf failed:", err?.message || err);
-
-      // Optional fallback to AI hybrid so you don't block the feature entirely.
-      // Remove this block if you want "deterministic-only".
+      // 1) Try deterministic pipeline first
       try {
-        const paperBuf = await fs.readFile(paperFile.path);
-        const markingBuf = markingFile ? await fs.readFile(markingFile.path) : null;
+        console.log(`[Assessment Import] Trying deterministic HSC pipeline...`);
 
-        console.log(`[Assessment Import] Falling back to AI hybrid import...`);
-        const parsed = await buildAssessmentHybrid({
+        const parsed = await buildAssessmentDeterministic({
           examPdfBuffer: paperBuf,
           markingPdfBuffer: markingBuf,
           title: title || "Imported exam",
-          subject,
+          subject: subject || "",
         });
 
-        if (!parsed || !Array.isArray(parsed.questions)) {
-          return res.status(500).json({
-            error: "Import failed",
-            message: err?.message || String(err),
-          });
+        // Must match schema expectations
+        if (!parsed || !Array.isArray(parsed.questions) || parsed.questions.length === 0) {
+          throw new Error("Deterministic pipeline returned empty questions[]");
         }
 
         const assessment = await Assessment.create({
@@ -286,30 +178,45 @@ router.post(
           questions: parsed.questions,
         });
 
-        return res.json({
-          ...assessment.toObject(),
-          debug: {
-            usedDeterministic: false,
-            deterministicError: err?.message || String(err),
-          },
-        });
-      } catch (fallbackErr) {
-        return res.status(500).json({
-          error: "Failed to import assessment from PDF",
-          message: err?.message || String(err),
-          stderr: err?.stderr,
-          fallbackMessage: fallbackErr?.message || String(fallbackErr),
-        });
+        console.log(`[Assessment Import] Deterministic import succeeded.`);
+        return res.json(assessment);
+      } catch (detErr) {
+        console.error(
+          `Deterministic /import/pdf failed: ${detErr?.message || detErr}`
+        );
+        console.log(`[Assessment Import] Falling back to AI hybrid import...`);
       }
-    } finally {
-      if (!keepTmp) {
-        try {
-          await fs.rm(workDir, { recursive: true, force: true });
-        } catch (_) { }
+
+      // 2) Fallback to your existing AI hybrid
+      const parsed = await buildAssessmentHybrid({
+        examPdfBuffer: paperBuf,
+        markingPdfBuffer: markingBuf,
+        title: title || "Imported exam",
+        subject,
+      });
+
+      if (!parsed || !Array.isArray(parsed.questions)) {
+        return res
+          .status(500)
+          .json({ error: "AI did not return a valid questions[] array" });
       }
+
+      const assessment = await Assessment.create({
+        teacherId: req.teacherId,
+        classroomId,
+        title: parsed.title || title || "Imported exam",
+        subject: parsed.subject || subject,
+        questions: parsed.questions,
+      });
+
+      res.json(assessment);
+    } catch (err) {
+      console.error("Error importing assessment from PDF:", err);
+      res.status(500).json({ error: "Failed to import assessment from PDF" });
     }
   }
 );
+
 
 /**
  * GET /assessments
