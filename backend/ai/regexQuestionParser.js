@@ -60,6 +60,9 @@ export function parseExamQuestions(rawText) {
         // Skip junk / boilerplate
         if (JUNK_LINE.test(line)) continue;
 
+        // Take out dots
+        if (isDotFillLine(line)) continue;
+
         /* ---------- CONTINUED PAGE ---------- */
         const continuedMatch = line.match(CONTINUED);
         if (
@@ -176,4 +179,13 @@ function cleanQuestion(q) {
         structureSource: q.structureSource,
         confidence: q.confidence,
     };
+}
+
+
+//Helper for taking out dots (Leftover REGEX parsing)
+function isDotFillLine(line) {
+    const compact = line.replace(/\s+/g, "");
+    if (compact.length < 8) return false;
+    const dotCount = (compact.match(/\./g) || []).length;
+    return dotCount / compact.length > 0.85;
 }
