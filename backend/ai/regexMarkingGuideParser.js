@@ -6,7 +6,7 @@
  * - Extract criteria text
  * - Extract sample answers when present
  * - Extract max marks
- * - Extract Section I multiple-choice answer key (Q1–Q10) when present
+ * - Extract Section I multiple-choice answer key (Q1–Q10)
  *
  * NO AI. NO ASSUMPTIONS.
  */
@@ -15,43 +15,34 @@
    REGEX DEFINITIONS
    ======================= */
 
-// "Question 14", "Question 14 (a)", "Question 14 (i)"
-const QUESTION_HEADER =
-    /^Question\s+(\d+)(?:\s*\(([a-z]|[ivxlcdm]+)\))?/i;
+// Detect "Question 14", "Question 14 (a)", "Question 14 (i)" ANYWHERE in a line
+const QUESTION_ANYWHERE =
+    /Question\s+(\d+)(?:\s*\(([a-z]|[ivxlcdm]+)\))?/i;
 
-// "Criteria", "Marking criteria"
 const CRITERIA_HEADER =
     /^(Criteria|Marking\s+criteria)\b/i;
 
-// "Sample answer"
 const SAMPLE_ANSWER_HEADER =
     /^Sample\s+answer\b/i;
 
-// Standalone marks column line: "2", "3"
 const MARK_LINE =
     /^\s*(\d+)\s*$/;
 
-// "Max marks: 6" or "Max mark: 6"
 const MAX_MARKS_INLINE =
     /\bMax\s+marks?\b\s*:?\s*(\d+)\b/i;
 
-// "6 marks"
 const MARKS_INLINE =
     /\b(\d+)\s*marks?\b/i;
 
-// Junk / layout noise
 const JUNK_LINE =
-    /^(©|Page\s+\d+|NESA|New\s+South\s+Wales|Board\s+of\s+Studies|Blank\s+Page)/i;
-
+    /^(©|NESA|New\s+South\s+Wales|Board\s+of\s+Studies|Blank\s+Page)/i;
 
 /* =======================
-   MAIN PARSER
+   MAIN
    ======================= */
 
 export function parseMarkingGuide(rawText) {
-    if (!rawText || typeof rawText !== "string") {
-        return {};
-    }
+    if (!rawText || typeof rawText !== "string") return {};
 
     const lines = rawText
         .split("\n")
@@ -60,34 +51,30 @@ export function parseMarkingGuide(rawText) {
 
     const rubricMap = {};
 
-    // 0) Extract MCQ Answer Key first (Section I)
+    // 1) MCQ answer key
     const mcqKey = extractMcqAnswerKey(lines);
     for (const [qNum, idx] of Object.entries(mcqKey)) {
-        const letter = indexToLetter(idx);
-        rubricMap[qNum] = rubricMap[qNum] || {
-            criteriaText: "",
-            sampleAnswer: "",
-            maxPoints: null,
+        rubricMap[qNum] = {
+            criteriaText: `Selects the correct option (${indexToLetter(idx)}).`,
+            sampleAnswer: indexToLetter(idx),
+            maxPoints: 1,
             rubricSource: "official",
-            correctChoiceIndex: null,
+            correctChoiceIndex: idx,
         };
-
-        rubricMap[qNum].maxPoints = 1;
-        rubricMap[qNum].criteriaText = `Selects the correct option (${letter}).`;
-        rubricMap[qNum].sampleAnswer = letter;
-        rubricMap[qNum].correctChoiceIndex = idx;
-        rubricMap[qNum].rubricSource = "official";
     }
 
     let currentKey = null;
     let mode = null; // "criteria" | "sample" | null
 
-    for (const line of lines) {
-        // Skip noise
-        if (JUNK_LINE.test(line)) continue;
+    for (const raw of lines) {
+        const line = raw.trim();
+        if (!line) continue;
 
-        /* ---------- QUESTION HEADER ---------- */
-        const qMatch = line.match(QUESTION_HEADER);
+        // DO NOT skip the whole line before extracting Question headers,
+        // because "Question 12" can appear inside page header text.
+
+        /* ---------- QUESTION HEADER (anywhere) ---------- */
+        const qMatch = line.match(QUESTION_ANYWHERE);
         if (qMatch) {
             const qNum = qMatch[1];
             const sub = qMatch[2] ? String(qMatch[2]).toLowerCase() : null;
@@ -105,9 +92,11 @@ export function parseMarkingGuide(rawText) {
             continue;
         }
 
+        // Now skip junk
+        if (JUNK_LINE.test(line)) continue;
         if (!currentKey) continue;
 
-        /* ---------- SECTION MODES ---------- */
+        /* ---------- MODES ---------- */
         if (CRITERIA_HEADER.test(line)) {
             mode = "criteria";
             continue;
@@ -118,35 +107,26 @@ export function parseMarkingGuide(rawText) {
             continue;
         }
 
-        /* ---------- MARKS (inline) ---------- */
+        /* ---------- MARKS ---------- */
         const inlineMax = line.match(MAX_MARKS_INLINE);
         if (inlineMax) {
             const marks = Number(inlineMax[1]);
-            if (Number.isFinite(marks)) {
-                rubricMap[currentKey].maxPoints = rubricMap[currentKey].maxPoints ?? marks;
-            }
+            if (Number.isFinite(marks)) rubricMap[currentKey].maxPoints ??= marks;
             continue;
         }
 
         const inlineMarks = line.match(MARKS_INLINE);
         if (inlineMarks) {
             const marks = Number(inlineMarks[1]);
-            if (Number.isFinite(marks)) {
-                rubricMap[currentKey].maxPoints = rubricMap[currentKey].maxPoints ?? marks;
-            }
-            // don't continue; sometimes the line also contains useful criteria text
-            // so let it fall through to content accumulation if in mode
+            if (Number.isFinite(marks)) rubricMap[currentKey].maxPoints ??= marks;
+            // don't continue; sometimes the line contains useful text
         }
 
-        /* ---------- MARKS (standalone column) ---------- */
         const markMatch = line.match(MARK_LINE);
         if (markMatch) {
             const marks = Number(markMatch[1]);
-
-            // Guard: only accept small-ish standalone marks (avoid accidentally grabbing question numbers)
-            // HSC MG standalone marks are typically <= 10 per line.
             if (Number.isFinite(marks) && marks >= 0 && marks <= 20) {
-                rubricMap[currentKey].maxPoints = rubricMap[currentKey].maxPoints ?? marks;
+                rubricMap[currentKey].maxPoints ??= marks;
                 continue;
             }
         }
@@ -164,45 +144,33 @@ export function parseMarkingGuide(rawText) {
     return cleanRubrics(rubricMap);
 }
 
-
 /* =======================
-   MCQ ANSWER KEY PARSER
+   MCQ KEY
    ======================= */
 
 function extractMcqAnswerKey(lines) {
-    // returns { "1": 1, "2": 0, ... } where value is 0..3 for A..D
     const key = {};
-
     let inSectionI = false;
-    let inKeyBlock = false;
+    let inKey = false;
 
     for (const raw of lines) {
         const line = raw.trim();
-        if (!line) continue;
 
-        // gate into Section I
         if (/^Section\s+I\b/i.test(line)) {
             inSectionI = true;
             continue;
         }
         if (!inSectionI) continue;
 
-        // find the key title
         if (/Multiple-?choice\s+Answer\s+Key/i.test(line)) {
-            inKeyBlock = true;
+            inKey = true;
             continue;
         }
-        if (!inKeyBlock) continue;
+        if (!inKey) continue;
 
-        // stop when section II starts
-        if (/^Section\s+II\b/i.test(line) || /^Section\s+2\b/i.test(line) || /^Section\s+III\b/i.test(line)) {
-            break;
-        }
-
-        // skip header row
+        if (/^Section\s+II\b/i.test(line) || /^Section\s+III\b/i.test(line)) break;
         if (/^Question\s+Answer\b/i.test(line)) continue;
 
-        // Format "1 B"
         const exact = line.match(/^\s*(\d{1,3})\s*([ABCD])\s*$/i);
         if (exact) {
             const qn = String(Number(exact[1]));
@@ -211,7 +179,6 @@ function extractMcqAnswerKey(lines) {
             continue;
         }
 
-        // Multi entries in one line "1 B 2 A 3 D ..."
         const re = /(\d{1,3})\s*([ABCD])/gi;
         let m;
         while ((m = re.exec(line)) !== null) {
@@ -225,7 +192,7 @@ function extractMcqAnswerKey(lines) {
 }
 
 function letterToIndex(letter) {
-    const up = String(letter || "").trim().toUpperCase();
+    const up = String(letter || "").toUpperCase();
     if (up === "A") return 0;
     if (up === "B") return 1;
     if (up === "C") return 2;
@@ -241,46 +208,21 @@ function indexToLetter(idx) {
     return "";
 }
 
-
 /* =======================
    CLEANUP
    ======================= */
 
-function extractMcqCorrectIndex(sampleAnswer) {
-    if (!sampleAnswer) return null;
-
-    const m =
-        sampleAnswer.match(/\b(?:answer|ans)\s*[:\-]?\s*\(?([ABCD])\)?\b/i) ||
-        sampleAnswer.match(/^\s*\(?([ABCD])\)?\s*$/i);
-
-    if (!m) return null;
-
-    const letter = m[1].toUpperCase();
-    return { A: 0, B: 1, C: 2, D: 3 }[letter] ?? null;
-}
-
 function cleanRubrics(map) {
-    const cleaned = {};
-
+    const out = {};
     for (const key of Object.keys(map)) {
         const r = map[key];
-
-        const criteriaText = String(r.criteriaText || "").replace(/\s+/g, " ").trim();
-        const sampleAnswer = String(r.sampleAnswer || "").replace(/\s+/g, " ").trim();
-
-        cleaned[key] = {
-            criteriaText,
-            sampleAnswer,
+        out[key] = {
+            criteriaText: String(r.criteriaText || "").replace(/\s+/g, " ").trim(),
+            sampleAnswer: String(r.sampleAnswer || "").replace(/\s+/g, " ").trim(),
             maxPoints: Number.isFinite(r.maxPoints) ? r.maxPoints : null,
             rubricSource: r.rubricSource || "official",
-
-            // IMPORTANT: keep existing correctChoiceIndex from MCQ key if present
-            correctChoiceIndex:
-                typeof r.correctChoiceIndex === "number"
-                    ? r.correctChoiceIndex
-                    : extractMcqCorrectIndex(sampleAnswer),
+            correctChoiceIndex: typeof r.correctChoiceIndex === "number" ? r.correctChoiceIndex : null,
         };
     }
-
-    return cleaned;
+    return out;
 }
