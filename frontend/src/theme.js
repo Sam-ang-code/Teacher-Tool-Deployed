@@ -9,6 +9,7 @@ export const theme = {
         card: "#FFFEFA",
 
         primary: "#F5D528",     // main yellow
+        primaryLight: "#F5DE65",
         secondary: "#FFF1D4",
         muted: "#F9F3E6",
 
