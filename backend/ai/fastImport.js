@@ -1,6 +1,6 @@
 // backend/ai/fastImport.js
-// 2-Pass PDF Import: GPT-4o for exam, GPT-5 for rubric
-// Optimized for speed + accuracy on Cloud Run
+// GPT-5 text-based import - optimized for accuracy + speed
+// Key: No strict JSON schema (that's what caused 240s delay)
 
 import OpenAI from "openai";
 import pdfParse from "pdf-parse";
@@ -30,7 +30,7 @@ function isScannedPdf(text) {
 }
 
 /**
- * Main entry: 2-pass import for speed + accuracy
+ * Main entry: GPT-5 import with accurate matching
  */
 export async function fastImportPdf(paperBuffer, markingBuffer, options = {}) {
     const { title = "Imported Exam", subject = "" } = options;
@@ -48,136 +48,117 @@ export async function fastImportPdf(paperBuffer, markingBuffer, options = {}) {
         return buildAssessmentFromImages(paperBuffer, markingBuffer, options);
     }
 
-    // PASS 1: Extract questions from exam (GPT-4o - fast)
-    console.log("[FastImport] Pass 1: Parsing exam with GPT-4o...");
-    const t1 = Date.now();
-    const questions = await parseExam(paperText);
-    console.log(`[FastImport] Pass 1 done in ${((Date.now() - t1) / 1000).toFixed(1)}s, found ${questions.length} questions`);
-
-    // PASS 2: Extract rubrics from marking guide (GPT-5 - accurate)
-    let rubrics = {};
-    if (markingText) {
-        console.log("[FastImport] Pass 2: Parsing rubric with GPT-5...");
-        const t2 = Date.now();
-        rubrics = await parseRubric(markingText);
-        console.log(`[FastImport] Pass 2 done in ${((Date.now() - t2) / 1000).toFixed(1)}s, found ${Object.keys(rubrics).length} rubrics`);
-    }
-
-    // MATCH: Join questions with rubrics locally
-    const matched = matchQuestionsWithRubrics(questions, rubrics);
+    console.log("[FastImport] Parsing with GPT-5 (no strict schema)...");
+    const questions = await parseWithGpt5(paperText, markingText);
 
     const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
-    console.log(`[FastImport] Total: ${elapsed}s. Final: ${matched.length} questions.`);
+    console.log(`[FastImport] Done in ${elapsed}s. Extracted ${questions.length} questions.`);
 
-    return { title, subject, questions: matched };
+    return { title, subject, questions };
 }
 
 /**
- * PASS 1: Parse exam with GPT-4o (fast)
+ * Parse with GPT-5 - accurate matching, no strict schema for speed
  */
-async function parseExam(paperText) {
-    const text = paperText.slice(0, 45000);
+async function parseWithGpt5(paperText, markingText) {
+    // Limit text to fit context
+    const paper = paperText.slice(0, 50000);
+    const marking = markingText.slice(0, 35000);
 
-    const response = await getClient().chat.completions.create({
-        model: "gpt-4o",
-        temperature: 0,
-        messages: [
-            {
-                role: "system",
-                content: `Extract all questions from this exam paper as JSON.
+    const systemPrompt = `You are parsing an exam paper and its marking guide into structured JSON.
 
-Output format:
-{"questions":[{"n":"1a","t":"short","p":"question text","m":2,"c":[]}]}
+YOUR TASK:
+1. Extract ALL questions from the exam paper
+2. Match EACH question with its corresponding rubric/marking criteria from the marking guide
+3. Output as JSON
 
-Fields:
-- n: question number (combine parent+sub: "Question 25" + "(a)" = "25a")
-- t: type (mcq/short/extended)
-- p: full prompt/question text
-- m: marks/points
-- c: choices array (MCQ only, else [])
+QUESTION NUMBERING - CRITICAL:
+- "Question 1" followed by "(a)", "(b)" = output as "1a", "1b"
+- "Question 25" with subsection "(a)(i)" = output as "25a(i)" 
+- Never output standalone letters like "a" or "b"
+- Always combine parent question number with subsection
 
-Return ONLY valid JSON.`
-            },
-            { role: "user", content: text }
-        ],
-        response_format: { type: "json_object" }
-    });
+QUESTION TYPES:
+- "mcq": Has options A, B, C, D. Extract choices and correctChoiceIndex (0=A, 1=B, 2=C, 3=D)
+- "short": 1-3 marks, brief answer expected
+- "extended": 4+ marks, detailed response/essay
 
-    const parsed = tryParseJson(response.choices[0]?.message?.content);
-    if (!parsed?.questions) throw new Error("Failed to parse exam");
+MARKING GUIDE MATCHING:
+- Find the rubric for each question by matching question numbers
+- Extract marking criteria text
+- Extract sample answer if provided
+- For MCQ: extract correct answer letter and convert to index
 
-    return parsed.questions.map(q => ({
-        number: String(q.n || "").trim(),
-        type: ["mcq", "short", "extended"].includes(q.t) ? q.t : "short",
-        prompt: String(q.p || "").trim(),
-        maxPoints: Number(q.m) || 1,
-        choices: Array.isArray(q.c) ? q.c : []
-    }));
-}
-
-/**
- * PASS 2: Parse rubric with GPT-5 (accurate)
- */
-async function parseRubric(markingText) {
-    const text = markingText.slice(0, 40000);
-
-    const response = await getClient().responses.create({
-        model: "gpt-5",
-        instructions: `Extract marking criteria from this marking guide as JSON.
-
-Output format:
-{"rubrics":{"1a":{"r":"criteria text","s":"sample answer","ci":null},"2":{"r":"...","s":"...","ci":1}}}
-
-Fields per question number:
-- r: rubric/marking criteria text
-- s: sample answer or model answer
-- ci: correctChoiceIndex for MCQ (0=A,1=B,2=C,3=D), null for non-MCQ
-
-IMPORTANT: Use question numbers as keys (e.g. "1", "1a", "25b").
-Return ONLY valid JSON.`,
-        input: [{ role: "user", content: text }],
-        max_output_tokens: 8000
-    });
-
-    const blocks = response.output?.flatMap(o => o.content || []) || [];
-    const jsonBlock = blocks.find(b => b.type === "json")?.json;
-    const textBlock = blocks.find(b => b.type === "output_text")?.text;
-
-    const parsed = jsonBlock || tryParseJson(textBlock);
-    if (!parsed?.rubrics) {
-        console.warn("[FastImport] No rubrics parsed, returning empty");
-        return {};
+OUTPUT FORMAT:
+{
+  "questions": [
+    {
+      "number": "1",
+      "label": "Question 1", 
+      "type": "mcq",
+      "prompt": "Which of the following...",
+      "maxPoints": 1,
+      "choices": ["Option A text", "Option B text", "Option C text", "Option D text"],
+      "correctChoiceIndex": 2,
+      "rubric": "Award 1 mark for selecting C",
+      "sampleAnswer": "C"
+    },
+    {
+      "number": "25a",
+      "label": "Question 25(a)",
+      "type": "short", 
+      "prompt": "Calculate the derivative...",
+      "maxPoints": 3,
+      "choices": [],
+      "correctChoiceIndex": null,
+      "rubric": "1 mark for correct method, 2 marks for correct answer",
+      "sampleAnswer": "f'(x) = 2x + 3"
     }
-
-    return parsed.rubrics;
+  ]
 }
 
-/**
- * Match questions with rubrics by number (local, fast)
- */
-function matchQuestionsWithRubrics(questions, rubrics) {
-    return questions.map(q => {
-        const key = q.number.toLowerCase().replace(/\s+/g, "");
-        const r = rubrics[key] || rubrics[q.number] || {};
+IMPORTANT:
+- Extract EVERY question, do not skip any
+- Match EVERY question with its rubric from the marking guide
+- If rubric not found for a question, set rubric to "" but still include the question
+- Return ONLY valid JSON, no other text`;
 
-        return {
-            number: q.number,
-            label: `Question ${q.number}`,
-            type: q.type,
-            prompt: q.prompt,
-            maxPoints: q.maxPoints,
-            choices: q.choices,
-            correctChoiceIndex: r.ci ?? null,
-            rubric: r.r || "",
-            markingGuide: {
-                criteriaText: r.r || "",
-                sampleAnswer: r.s || "",
-                alsoAccept: []
-            },
-            structureSource: "hybrid-2pass",
-            confidence: 0.95
-        };
-    });
+    const userPrompt = `Parse this exam paper and marking guide. Extract ALL questions and match with rubrics.
+
+=== EXAM PAPER ===
+${paper}
+
+=== MARKING GUIDE ===
+${marking || "(No marking guide provided)"}
+
+Return ONLY the JSON object with questions array.`;
+
+    try {
+        const response = await getClient().chat.completions.create({
+            model: "gpt-5",
+            temperature: 0,
+            messages: [
+                { role: "system", content: systemPrompt },
+                { role: "user", content: userPrompt }
+            ],
+            response_format: { type: "json_object" },
+            max_completion_tokens: 16000
+        });
+
+        const content = response.choices[0]?.message?.content || "";
+        const parsed = tryParseJson(content);
+
+        if (!parsed || !Array.isArray(parsed.questions)) {
+            console.error("[FastImport] Failed to parse, content preview:", content.slice(0, 500));
+            throw new Error("Invalid JSON response from GPT-5");
+        }
+
+        return parsed.questions.map(normalizeQuestion);
+
+    } catch (err) {
+        console.error("[FastImport] GPT-5 parsing failed:", err.message);
+        throw err;
+    }
 }
 
 function tryParseJson(text) {
@@ -189,6 +170,31 @@ function tryParseJson(text) {
         try { return JSON.parse(text.slice(start, end + 1)); } catch { }
     }
     return null;
+}
+
+function normalizeQuestion(q) {
+    const number = String(q.number || "").trim();
+    const type = ["mcq", "short", "extended"].includes(q.type) ? q.type : "short";
+    const rubric = String(q.rubric || "").trim();
+    const sampleAnswer = String(q.sampleAnswer || "").trim();
+
+    return {
+        number,
+        label: String(q.label || `Question ${number}`).trim(),
+        type,
+        prompt: String(q.prompt || "").trim(),
+        maxPoints: Number(q.maxPoints) || 1,
+        choices: Array.isArray(q.choices) ? q.choices : [],
+        correctChoiceIndex: typeof q.correctChoiceIndex === "number" ? q.correctChoiceIndex : null,
+        rubric,
+        markingGuide: {
+            criteriaText: rubric,
+            sampleAnswer: sampleAnswer,
+            alsoAccept: []
+        },
+        structureSource: "gpt5-text",
+        confidence: 0.95
+    };
 }
 
 export default fastImportPdf;
