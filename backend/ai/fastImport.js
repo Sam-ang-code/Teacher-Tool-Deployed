@@ -61,33 +61,40 @@ export async function fastImportPdf(paperBuffer, markingBuffer, options = {}) {
  * Parse with GPT-5 - accurate matching, no strict schema for speed
  */
 async function parseWithGpt5(paperText, markingText) {
-    // Limit text to fit context
-    const paper = paperText.slice(0, 50000);
-    const marking = markingText.slice(0, 35000);
+    // Use more text to avoid truncation - GPT-5 can handle 128K context
+    const paper = paperText.slice(0, 80000);
+    const marking = markingText.slice(0, 50000);
 
     const systemPrompt = `You are parsing an exam paper and its marking guide into structured JSON.
 
 YOUR TASK:
-1. Extract ALL questions from the exam paper
-2. Match EACH question with its corresponding rubric/marking criteria from the marking guide
+1. Extract ALL questions AND subsections from the exam paper
+2. Match EACH question/subsection with its corresponding rubric from the marking guide
 3. Output as JSON
 
-QUESTION NUMBERING - CRITICAL:
-- "Question 1" followed by "(a)", "(b)" = output as "1a", "1b"
-- "Question 25" with subsection "(a)(i)" = output as "25a(i)" 
-- Never output standalone letters like "a" or "b"
-- Always combine parent question number with subsection
+CRITICAL - SUBSECTION HANDLING:
+- EACH SUBSECTION MUST BE A SEPARATE QUESTION ENTRY
+- If "Question 11" has parts (a), (b), (c), (d) → output 4 separate questions: "11a", "11b", "11c", "11d"
+- If "Question 25" has only (a), (b) → output 2 questions: "25a", "25b"  
+- If "Question 30" has no subsections → output 1 question: "30"
+- Nested subsections like (a)(i), (a)(ii) → output as "25a(i)", "25a(ii)"
+- NEVER merge subsections into one question
+- Count: 10 MCQs + questions with subsections should total ~50 questions
+
+QUESTION NUMBERING:
+- MCQs are typically numbered 1-10 with no subsections
+- Short/extended answers start at 11 and often have (a), (b), (c), (d) subsections
+- Format: "1", "2", ... "10", "11a", "11b", "12", "13a", "13b", "13c", etc.
 
 QUESTION TYPES:
 - "mcq": Has options A, B, C, D. Extract choices and correctChoiceIndex (0=A, 1=B, 2=C, 3=D)
-- "short": 1-3 marks, brief answer expected
-- "extended": 4+ marks, detailed response/essay
+- "short": 1-3 marks, brief answer
+- "extended": 4+ marks, detailed response
 
 MARKING GUIDE MATCHING:
-- Find the rubric for each question by matching question numbers
-- Extract marking criteria text
-- Extract sample answer if provided
-- For MCQ: extract correct answer letter and convert to index
+- Match each question/subsection with its rubric by number
+- Extract marking criteria and sample answer
+- For MCQ: extract correct answer letter and convert to index (A=0, B=1, C=2, D=3)
 
 OUTPUT FORMAT:
 {
@@ -100,28 +107,42 @@ OUTPUT FORMAT:
       "maxPoints": 1,
       "choices": ["Option A text", "Option B text", "Option C text", "Option D text"],
       "correctChoiceIndex": 2,
-      "rubric": "Award 1 mark for selecting C",
+      "rubric": "C",
       "sampleAnswer": "C"
     },
     {
-      "number": "25a",
-      "label": "Question 25(a)",
+      "number": "11a",
+      "label": "Question 11(a)",
       "type": "short", 
-      "prompt": "Calculate the derivative...",
+      "prompt": "Calculate...",
+      "maxPoints": 2,
+      "choices": [],
+      "correctChoiceIndex": null,
+      "rubric": "1 mark for method, 1 mark for answer",
+      "sampleAnswer": "42"
+    },
+    {
+      "number": "11b",
+      "label": "Question 11(b)",
+      "type": "short", 
+      "prompt": "Hence find...",
       "maxPoints": 3,
       "choices": [],
       "correctChoiceIndex": null,
-      "rubric": "1 mark for correct method, 2 marks for correct answer",
-      "sampleAnswer": "f'(x) = 2x + 3"
+      "rubric": "...",
+      "sampleAnswer": "..."
     }
   ]
 }
 
-IMPORTANT:
-- Extract EVERY question, do not skip any
-- Match EVERY question with its rubric from the marking guide
-- If rubric not found for a question, set rubric to "" but still include the question
-- Return ONLY valid JSON, no other text`;
+IMPORTANT - VERIFICATION:
+- This exam has exactly 10 MCQs (Questions 1-10) plus Questions 11-31 with subsections
+- Extract EVERY subsection: if Q11 has (a), (b), (c) → that's 3 separate entries
+- BEFORE returning, count your questions - you should have approximately 50 entries
+- If you have fewer than 45 entries, you are missing subsections - go back and recount
+- Common mistakes: merging (a)(b)(c) into one entry, or stopping before Q31
+- If rubric not found, set rubric to "" but still include the question
+- Return ONLY valid JSON`;
 
     const userPrompt = `Parse this exam paper and marking guide. Extract ALL questions and match with rubrics.
 
