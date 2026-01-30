@@ -326,7 +326,7 @@ export default function Layout({ children, onLogout }) {
       <header style={styles.header}>
         <div style={styles.brand}>
           <span style={styles.dot} />
-          <h1 style={styles.logo}>Praxis</h1>
+          <h1 style={styles.logo}>Eddy</h1>
         </div>
 
         <nav style={styles.nav} aria-label="Primary">
