@@ -53,39 +53,40 @@ export const theme = {
 };
 
 // Helper for inline styles (soft pill buttons)
+// Helper for inline styles (pill buttons)
 export const btnStyle = (type = "primary", extra = {}) => {
     const base = {
         display: "inline-flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: "10px 16px",
-        borderRadius: theme.radius.pill,
+        gap: 8,
+        padding: "12px 18px",
+        borderRadius: 999,              // pill
         border: "1px solid transparent",
         cursor: "pointer",
         fontSize: 14,
-        fontWeight: 750,
+        fontWeight: 800,
         lineHeight: 1,
         userSelect: "none",
-        transition:
-            "transform 120ms ease, box-shadow 120ms ease, background 120ms ease, border-color 120ms ease, opacity 120ms ease",
+        transition: "transform 120ms ease, box-shadow 120ms ease, background 120ms ease, border-color 120ms ease, opacity 120ms ease",
+        boxShadow: "0 10px 18px rgba(55,45,6,0.10)",
     };
 
     const variants = {
         primary: {
-            background: theme.colors.primary,
-            color: theme.colors.text,
-            boxShadow: theme.shadows.soft,
+            background: theme.colors.primary,     // #F5D528
+            color: theme.colors.text,            // #372D06
         },
         secondary: {
-            background: theme.colors.secondary,
+            background: theme.colors.secondary,   // #FFF1D4
             color: theme.colors.text,
             border: `1px solid ${theme.colors.border}`,
-            boxShadow: "0 10px 18px rgba(55,45,6,0.06)",
+            boxShadow: "0 10px 16px rgba(55,45,6,0.06)",
         },
         ghost: {
             background: "transparent",
             color: theme.colors.text,
-            border: `1px solid rgba(55,45,6,0.14)`,
+            border: "1px solid rgba(55,45,6,0.14)",
             boxShadow: "none",
         },
         danger: {
@@ -98,3 +99,4 @@ export const btnStyle = (type = "primary", extra = {}) => {
 
     return { ...base, ...(variants[type] || variants.primary), ...extra };
 };
+
