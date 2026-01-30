@@ -4,7 +4,7 @@ import { api } from "../api";
 import { useClassroom } from "../context/ClassroomContext";
 import { theme } from "../theme";
 
-// Praxis Palette - Using theme colors plus some vibrant variations for cards if needed, 
+// Eddy Palette - Using theme colors plus some vibrant variations for cards if needed, 
 // but let's stick closer to the theme or subtle variations.
 // User wanted yellow, so let's make sure we use it.
 
@@ -231,7 +231,7 @@ function ClassroomSelectionPage({ onLogout }) {
             <header style={styles.topBar}>
                 <div style={styles.logoRow}>
                     {/* REMOVED HAMBURGER MENU */}
-                    <h1 style={styles.logoText}>Praxis</h1>
+                    <h1 style={styles.logoText}>Eddy</h1>
                 </div>
 
                 <div style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
@@ -255,7 +255,7 @@ function ClassroomSelectionPage({ onLogout }) {
             <main style={styles.content}>
                 {classrooms.length === 0 ? (
                     <div style={styles.emptyState}>
-                        <h2 style={{ fontWeight: 400, marginBottom: 16 }}>Welcome to Praxis</h2>
+                        <h2 style={{ fontWeight: 400, marginBottom: 16 }}>Say Hi to Eddy!</h2>
                         <p>You don't have any classes yet.</p>
                     </div>
                 ) : (
