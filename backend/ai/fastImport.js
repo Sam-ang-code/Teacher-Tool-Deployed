@@ -48,7 +48,7 @@ export async function fastImportPdf(paperBuffer, markingBuffer, options = {}) {
         return buildAssessmentFromImages(paperBuffer, markingBuffer, options);
     }
 
-    console.log("[FastImport] Parsing with GPT-5 (no strict schema)...");
+    console.log("[FastImport] Working that magic to grade with GPT5...");
     const questions = await parseWithGpt5(paperText, markingText);
 
     const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
