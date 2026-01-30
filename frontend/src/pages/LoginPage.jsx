@@ -100,7 +100,7 @@ export default function LoginPage({ onLogin }) {
   return (
     <div style={styles.container}>
       <div style={styles.card}>
-        <h1 style={styles.title}>Praxis</h1>
+        <h1 style={styles.title}>Eddy</h1>
 
         <form onSubmit={handleSubmit}>
           {isSignup && (
