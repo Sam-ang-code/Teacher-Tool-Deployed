@@ -5,7 +5,8 @@ import multer from "multer";
 
 import Assessment from "../models/Assessment.js";
 import Submission from "../models/Submission.js";
-import { buildAssessmentHybrid } from "../ai/assessmentImport.js";
+import { fastImportPdf } from "../ai/fastImport.js";
+
 
 
 // ✅ Auth (fix CJS->ESM mismatch by importing as ESM)
@@ -79,12 +80,10 @@ router.post(
         markingBuf = await fs.readFile(markingFile.path);
       }
 
-      console.log(`[Assessment Import] Using Smart Text-Based Import`);
+      console.log(`[Assessment Import] Using Fast Text-First Import`);
 
-      // Use smart text-based import (falls back to vision for scanned PDFs)
-      const parsed = await buildAssessmentHybrid({
-        examPdfBuffer: paperBuf,
-        markingPdfBuffer: markingBuf,
+      // Use fast text-first import (falls back to vision for scanned PDFs)
+      const parsed = await fastImportPdf(paperBuf, markingBuf, {
         title: title || "Imported exam",
         subject,
       });
@@ -103,9 +102,22 @@ router.post(
         questions: parsed.questions,
       });
 
+      // Cleanup temp files
+      try {
+        await fs.unlink(paperFile.path);
+        if (markingFile) await fs.unlink(markingFile.path);
+      } catch { }
+
       res.json(assessment);
     } catch (err) {
       console.error("Error importing assessment from PDF:", err);
+
+      // Cleanup temp files on error too
+      try {
+        if (req.files?.paper?.[0]) await fs.unlink(req.files.paper[0].path);
+        if (req.files?.marking?.[0]) await fs.unlink(req.files.marking[0].path);
+      } catch { }
+
       res.status(500).json({ error: "Failed to import assessment from PDF" });
     }
   }
