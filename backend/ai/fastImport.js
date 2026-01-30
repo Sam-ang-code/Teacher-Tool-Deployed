@@ -136,7 +136,6 @@ Return ONLY the JSON object with questions array.`;
     try {
         const response = await getClient().chat.completions.create({
             model: "gpt-5",
-            temperature: 0,
             messages: [
                 { role: "system", content: systemPrompt },
                 { role: "user", content: userPrompt }
