@@ -5,7 +5,7 @@ import axios from "axios";
 const BASE =
   import.meta.env.MODE === "development"
     ? "http://localhost:4000"
-    : "/api";
+    : "https://teachertool-us-352863189950.us-central1.run.app/api";
 
 let token = localStorage.getItem("token") || null;
 
