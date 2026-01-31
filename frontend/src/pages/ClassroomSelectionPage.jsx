@@ -255,7 +255,7 @@ function ClassroomSelectionPage({ onLogout }) {
             <main style={styles.content}>
                 {classrooms.length === 0 ? (
                     <div style={styles.emptyState}>
-                        <h2 style={{ fontWeight: 400, marginBottom: 16 }}>Say Hi to Eddy!</h2>
+                        <h2 style={{ fontWeight: 400, marginBottom: 16 }}>Welcome to Eddy</h2>
                         <p>You don't have any classes yet.</p>
                     </div>
                 ) : (
