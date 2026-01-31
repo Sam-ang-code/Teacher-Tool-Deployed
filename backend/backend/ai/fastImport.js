@@ -66,7 +66,7 @@ export async function fastImportPdf(paperBuffer, markingBuffer, options = {}) {
             break;
         case "gpt5":
         default:
-            console.log("[FastImport] Working that magic to grade with GPT5...");
+            console.log("[FastImport] Using the power to make GPT5 work...");
             questions = await parseWithGpt5(paperText, markingText);
             break;
     }
@@ -350,4 +350,5 @@ function normalizeQuestion(q, source = "gpt5-text") {
 }
 
 export default fastImportPdf;
+
 
