@@ -260,7 +260,7 @@ export default function Layout({ children, onLogout }) {
 
       <aside style={styles.aside}>
         <div style={styles.logoArea}>
-          <h1 style={styles.logo}>Praxis</h1>
+          <h1 style={styles.logo}>Eddy</h1>
         </div>
 
         {selectedClassroom && (
@@ -275,7 +275,6 @@ export default function Layout({ children, onLogout }) {
           <ul style={styles.navList}>
             <NavItem to="/dashboard" label="Dashboard" icon="📊" />
             <NavItem to="/students" label="Students" icon="👥" />
-            <NavItem to="/marking" label="Marking" icon="✍️" />
             <NavItem to="/assessments" label="Assessments" icon="📝" />
             <NavItem to="/block-game" label="Relaxation" icon="🧱" />
           </ul>
