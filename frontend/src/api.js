@@ -109,7 +109,7 @@ export const api = {
 
   // ASSESSMENT PDF IMPORT
 
-  importAssessmentFromPdf({ paperFile, markingFile, title, subject, classroomId }) {
+  importAssessmentFromPdf({ paperFile, markingFile, title, subject, classroomId, importModel }) {
     const formData = new FormData();
     if (!paperFile) throw new Error("paperFile is required");
 
@@ -118,6 +118,7 @@ export const api = {
     if (title) formData.append("title", title);
     if (subject) formData.append("subject", subject);
     if (classroomId) formData.append("classroomId", classroomId);
+    if (importModel) formData.append("importModel", importModel);
 
     return axios.post(`${BASE}/assessments/import/pdf`, formData, {
       headers: { ...authHeaders() },

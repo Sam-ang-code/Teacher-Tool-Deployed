@@ -1,9 +1,11 @@
 // backend/ai/fastImport.js
-// GPT-5 text-based import - optimized for accuracy + speed
-// Key: No strict JSON schema (that's what caused 240s delay)
+// Multi-model PDF import - supports regex (free), GPT-5, and fine-tuned models
+// Import model options: "regex", "gpt5", "finetuned"
 
 import OpenAI from "openai";
 import pdfParse from "pdf-parse";
+import { parseExamQuestions } from "./regexQuestionParser.js";
+import { parseMarkingGuide } from "./regexMarkingGuideParser.js";
 
 let client = null;
 function getClient() {
@@ -14,6 +16,9 @@ function getClient() {
 }
 
 const MIN_TEXT_THRESHOLD = 200;
+
+// Get fine-tuned model ID from environment variable
+const FINETUNED_MODEL_ID = process.env.FINETUNED_MODEL_ID || null;
 
 async function extractPdfText(pdfBuffer) {
     try {
@@ -30,31 +35,175 @@ function isScannedPdf(text) {
 }
 
 /**
- * Main entry: GPT-5 import with accurate matching
+ * Main entry: Multi-model PDF import
+ * @param {Buffer} paperBuffer - Exam paper PDF buffer
+ * @param {Buffer|null} markingBuffer - Marking guide PDF buffer (optional)
+ * @param {Object} options - Import options
+ * @param {string} options.importModel - "regex" | "gpt5" | "finetuned" (default: "gpt5")
+ * @param {string} options.title - Assessment title
+ * @param {string} options.subject - Assessment subject
  */
 export async function fastImportPdf(paperBuffer, markingBuffer, options = {}) {
-    const { title = "Imported Exam", subject = "" } = options;
+    const { title = "Imported Exam", subject = "", importModel = "gpt5" } = options;
     const startTime = Date.now();
 
+    console.log(`[FastImport] Using model: ${importModel}`);
     console.log("[FastImport] Extracting text from PDFs...");
+
     const paperText = await extractPdfText(paperBuffer);
     const markingText = markingBuffer ? await extractPdfText(markingBuffer) : "";
 
     console.log(`[FastImport] Paper: ${paperText.length} chars, Marking: ${markingText.length} chars`);
 
-    if (isScannedPdf(paperText)) {
+    // For AI models, check if PDF is scanned and fallback to vision
+    if (importModel !== "regex" && isScannedPdf(paperText)) {
         console.log("[FastImport] Scanned PDF, falling back to vision...");
         const { buildAssessmentFromImages } = await import("./pdfVision.js");
         return buildAssessmentFromImages(paperBuffer, markingBuffer, options);
     }
 
-    console.log("[FastImport] Working that magic to grade with GPT5...");
-    const questions = await parseWithGpt5(paperText, markingText);
+    let questions;
+
+    switch (importModel) {
+        case "regex":
+            console.log("[FastImport] Using regex-based parsing (fast, free)...");
+            questions = await parseWithRegex(paperText, markingText);
+            break;
+
+        case "finetuned":
+            if (!FINETUNED_MODEL_ID) {
+                console.warn("[FastImport] FINETUNED_MODEL_ID not set, falling back to GPT-5");
+                questions = await parseWithGpt5(paperText, markingText);
+            } else {
+                console.log(`[FastImport] Using fine-tuned model: ${FINETUNED_MODEL_ID}`);
+                questions = await parseWithFinetunedModel(paperText, markingText);
+            }
+            break;
+
+        case "gpt5":
+        default:
+            console.log("[FastImport] Using GPT-5 (most accurate)...");
+            questions = await parseWithGpt5(paperText, markingText);
+            break;
+    }
 
     const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
     console.log(`[FastImport] Done in ${elapsed}s. Extracted ${questions.length} questions.`);
 
     return { title, subject, questions };
+}
+
+/**
+ * Parse with regex - fast, free, deterministic
+ * Uses existing regexQuestionParser and regexMarkingGuideParser
+ */
+async function parseWithRegex(paperText, markingText) {
+    // Parse questions using regex
+    const rawQuestions = parseExamQuestions(paperText);
+
+    // Parse marking guide using regex
+    const rubricMap = markingText ? parseMarkingGuide(markingText) : {};
+
+    console.log(`[FastImport:Regex] Found ${rawQuestions.length} questions, ${Object.keys(rubricMap).length} rubric entries`);
+
+    // Merge questions with rubrics
+    return rawQuestions.map(q => {
+        const rubric = rubricMap[q.number] || {};
+        const maxPoints = rubric.maxPoints ?? q.maxPoints ?? 1;
+
+        // Determine type based on rubric or default
+        let type = "short";
+        if (rubric.correctChoiceIndex !== null && rubric.correctChoiceIndex !== undefined) {
+            type = "mcq";
+        } else if (maxPoints >= 8) {
+            type = "extended";
+        } else if (maxPoints >= 4) {
+            type = "short";
+        }
+
+        return {
+            number: q.number,
+            label: q.label || `Question ${q.number}`,
+            type,
+            prompt: q.prompt || "",
+            maxPoints,
+            choices: type === "mcq" ? ["A", "B", "C", "D"] : [],
+            correctChoiceIndex: rubric.correctChoiceIndex ?? null,
+            rubric: rubric.criteriaText || "",
+            markingGuide: {
+                criteriaText: rubric.criteriaText || "",
+                sampleAnswer: rubric.sampleAnswer || "",
+                alsoAccept: []
+            },
+            structureSource: "regex",
+            confidence: q.confidence || 0.97
+        };
+    });
+}
+
+/**
+ * Parse with fine-tuned model - uses FINETUNED_MODEL_ID env var
+ * Similar to GPT-5 but with a model trained on specific exam formats
+ */
+async function parseWithFinetunedModel(paperText, markingText) {
+    // Use more text to avoid truncation
+    const paper = paperText.slice(0, 80000);
+    const marking = markingText.slice(0, 50000);
+
+    // Simplified prompt for fine-tuned model (it should already know the format)
+    const systemPrompt = `Parse this exam paper and marking guide into structured JSON.
+Extract ALL questions and subsections. Match with corresponding rubrics.
+
+Output format:
+{
+  "questions": [
+    {
+      "number": "1",
+      "label": "Question 1",
+      "type": "mcq|short|extended",
+      "prompt": "Question text...",
+      "maxPoints": 1,
+      "choices": ["A", "B", "C", "D"],
+      "correctChoiceIndex": 0,
+      "rubric": "Marking criteria...",
+      "sampleAnswer": "Sample answer..."
+    }
+  ]
+}
+
+Return ONLY valid JSON.`;
+
+    const userPrompt = `=== EXAM PAPER ===
+${paper}
+
+=== MARKING GUIDE ===
+${marking || "(No marking guide provided)"}`;
+
+    try {
+        const response = await getClient().chat.completions.create({
+            model: FINETUNED_MODEL_ID,
+            messages: [
+                { role: "system", content: systemPrompt },
+                { role: "user", content: userPrompt }
+            ],
+            response_format: { type: "json_object" },
+            max_completion_tokens: 16000
+        });
+
+        const content = response.choices[0]?.message?.content || "";
+        const parsed = tryParseJson(content);
+
+        if (!parsed || !Array.isArray(parsed.questions)) {
+            console.error("[FastImport:Finetuned] Failed to parse, content preview:", content.slice(0, 500));
+            throw new Error("Invalid JSON response from fine-tuned model");
+        }
+
+        return parsed.questions.map(q => normalizeQuestion(q, "finetuned"));
+
+    } catch (err) {
+        console.error("[FastImport:Finetuned] Parsing failed:", err.message);
+        throw err;
+    }
 }
 
 /**
@@ -173,7 +322,7 @@ Return ONLY the JSON object with questions array.`;
             throw new Error("Invalid JSON response from GPT-5");
         }
 
-        return parsed.questions.map(normalizeQuestion);
+        return parsed.questions.map(q => normalizeQuestion(q, "gpt5-text"));
 
     } catch (err) {
         console.error("[FastImport] GPT-5 parsing failed:", err.message);
@@ -192,7 +341,7 @@ function tryParseJson(text) {
     return null;
 }
 
-function normalizeQuestion(q) {
+function normalizeQuestion(q, source = "gpt5-text") {
     const number = String(q.number || "").trim();
     const type = ["mcq", "short", "extended"].includes(q.type) ? q.type : "short";
     const rubric = String(q.rubric || "").trim();
@@ -212,7 +361,7 @@ function normalizeQuestion(q) {
             sampleAnswer: sampleAnswer,
             alsoAccept: []
         },
-        structureSource: "gpt5-text",
+        structureSource: source,
         confidence: 0.95
     };
 }

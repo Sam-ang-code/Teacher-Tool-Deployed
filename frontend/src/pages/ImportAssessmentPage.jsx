@@ -82,6 +82,7 @@ export default function ImportAssessmentPage() {
   const [markingFile, setMarkingFile] = useState(null);
   const [title, setTitle] = useState("");
   const [subject, setSubject] = useState("");
+  const [importModel, setImportModel] = useState("gpt5"); // "regex" | "gpt5" | "finetuned"
 
   // common
   const [loading, setLoading] = useState(false);
@@ -174,6 +175,7 @@ export default function ImportAssessmentPage() {
         title,
         subject,
         classroomId: selectedClassroom?._id,
+        importModel,
       });
 
       setCreatedAssessment(res.data);
@@ -285,6 +287,28 @@ export default function ImportAssessmentPage() {
                 placeholder="e.g. Mathematics"
                 style={styles.input}
               />
+            </div>
+
+            <div style={{ marginBottom: 16 }}>
+              <label style={styles.label}>Import Model</label>
+              <select
+                value={importModel}
+                onChange={(e) => setImportModel(e.target.value)}
+                style={{
+                  ...styles.input,
+                  cursor: "pointer",
+                  background: "white",
+                }}
+              >
+                <option value="regex">🚀 Regex (Fast, Free)</option>
+                <option value="gpt5">🧠 GPT-5 (Slow, Most Accurate)</option>
+                <option value="finetuned">⚡ Fine-tuned Model (Balanced)</option>
+              </select>
+              <div style={{ fontSize: 12, color: theme.colors.textSecondary, marginTop: -8 }}>
+                {importModel === "regex" && "Uses pattern matching - fast and free, but may miss complex formatting."}
+                {importModel === "gpt5" && "Uses GPT-5 AI - slowest but most accurate for complex exams."}
+                {importModel === "finetuned" && "Uses a trained model optimized for exam papers."}
+              </div>
             </div>
 
             <div style={{ marginBottom: 16 }}>

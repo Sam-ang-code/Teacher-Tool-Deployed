@@ -64,7 +64,7 @@ router.post(
   ]),
   async (req, res) => {
     try {
-      const { title, subject, classroomId } = req.body;
+      const { title, subject, classroomId, importModel } = req.body;
       const paperFile = req.files?.paper?.[0];
       const markingFile = req.files?.marking?.[0];
 
@@ -80,12 +80,17 @@ router.post(
         markingBuf = await fs.readFile(markingFile.path);
       }
 
-      console.log(`[Assessment Import] Using Fast Text-First Import`);
+      // Validate importModel option
+      const validModels = ["regex", "gpt5", "finetuned"];
+      const selectedModel = validModels.includes(importModel) ? importModel : "gpt5";
+
+      console.log(`[Assessment Import] Using model: ${selectedModel}`);
 
       // Use fast text-first import (falls back to vision for scanned PDFs)
       const parsed = await fastImportPdf(paperBuf, markingBuf, {
         title: title || "Imported exam",
         subject,
+        importModel: selectedModel,
       });
 
       if (!parsed || !Array.isArray(parsed.questions)) {
