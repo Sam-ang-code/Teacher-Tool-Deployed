@@ -5,8 +5,14 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "dev": "nodemon server.js"
+    "dev": "nodemon server.js",
+
+    "hsc:mg": "node hsc/node/parse_marking_guide.mjs --mg tmp/mg.json --out tmp/rubric.json",
+    "hsc:exam": "node hsc/node/exam_questions.mjs --in tmp/exam.json --out tmp/exam_questions.json",
+    "hsc:extract:mg": "python hsc/python/extract_pdf_text.py --pdf tmp/mg.pdf --out tmp/mg.json --ocr auto",
+    "hsc:extract:exam": "python hsc/python/extract_pdf_text.py --pdf tmp/exam.pdf --out tmp/exam.json --ocr auto"
   },
+
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "canvas": "^3.2.1",
