@@ -132,6 +132,7 @@ export default function AssessmentsPage() {
   const [markingFile, setMarkingFile] = useState(null);
   const [title, setTitle] = useState("");
   const [subject, setSubject] = useState("");
+  const [importModel, setImportModel] = useState("gpt5"); // "regex" | "gpt5" | "finetuned"
 
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(false);
@@ -229,7 +230,8 @@ export default function AssessmentsPage() {
         markingFile,
         title,
         subject,
-        classroomId: selectedClassroom?._id
+        classroomId: selectedClassroom?._id,
+        importModel,
       });
       setCreatedAssessment(res);
       setStatus("Assessment imported successfully.");
@@ -295,6 +297,24 @@ export default function AssessmentsPage() {
                 <div>
                   <label style={{ fontSize: 12, fontWeight: 700, marginBottom: 4, display: 'block' }}>Marking guide PDF</label>
                   <input type="file" accept="application/pdf" style={styles.input} onChange={(e) => setMarkingFile(e.target.files?.[0] || null)} />
+                </div>
+              </div>
+
+              <div style={{ marginTop: 16 }}>
+                <label style={{ fontSize: 12, fontWeight: 700, marginBottom: 4, display: 'block' }}>Import Model</label>
+                <select
+                  value={importModel}
+                  onChange={(e) => setImportModel(e.target.value)}
+                  style={{ ...styles.input, cursor: "pointer", maxWidth: 300 }}
+                >
+                  <option value="regex">🚀 Regex (Fast, Free)</option>
+                  <option value="gpt5">🧠 GPT-5 (Slow, Most Accurate)</option>
+                  <option value="finetuned">⚡ Fine-tuned Model (Balanced)</option>
+                </select>
+                <div style={{ fontSize: 11, color: theme.colors.textSecondary, marginTop: 4 }}>
+                  {importModel === "regex" && "Fast pattern matching - free but may miss complex formatting."}
+                  {importModel === "gpt5" && "GPT-5 AI - slowest but most accurate."}
+                  {importModel === "finetuned" && "Trained model optimized for exam papers."}
                 </div>
               </div>
 
