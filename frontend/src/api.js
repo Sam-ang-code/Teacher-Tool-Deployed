@@ -5,7 +5,7 @@ import axios from "axios";
 const BASE =
   import.meta.env.MODE === "development"
     ? "http://localhost:4000"
-    : "https://teachertool-us-352863189950.us-central1.run.app/api";
+    : "/api";
 
 let token = localStorage.getItem("token") || null;
 
@@ -109,7 +109,7 @@ export const api = {
 
   // ASSESSMENT PDF IMPORT
 
-  importAssessmentFromPdf({ paperFile, markingFile, title, subject, classroomId }) {
+  importAssessmentFromPdf({ paperFile, markingFile, title, subject, classroomId, mode }) {
     const formData = new FormData();
     if (!paperFile) throw new Error("paperFile is required");
 
@@ -118,6 +118,7 @@ export const api = {
     if (title) formData.append("title", title);
     if (subject) formData.append("subject", subject);
     if (classroomId) formData.append("classroomId", classroomId);
+    if (mode) formData.append("mode", mode);
 
     return axios.post(`${BASE}/assessments/import/pdf`, formData, {
       headers: { ...authHeaders() },

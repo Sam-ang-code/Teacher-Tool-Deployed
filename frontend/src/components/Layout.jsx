@@ -2,12 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import CalendarModal from "./CalendarModal.jsx";
 import { useClassroom } from "../context/ClassroomContext";
-import { theme, btnStyle } from "../theme";
-
-// ✅ SVGs (store in: frontend/src/assets/nav/)
-import houseIcon from "../assets/nav/house.svg";
-import studentsIcon from "../assets/nav/students.svg";
-import assessmentIcon from "../assets/nav/assessment.svg";
+import { theme } from "../theme";
 
 // Calendar events are stored locally for now (fast + no backend work needed).
 const CAL_STORAGE_KEY = "momo_calendar_events_v1";
@@ -46,117 +41,80 @@ function makeToastId() {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
 }
 
-function initials(name = "") {
-  const parts = String(name).trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "U";
-  const a = parts[0]?.[0] ?? "U";
-  const b = parts.length > 1 ? parts[parts.length - 1]?.[0] : "";
-  return (a + b).toUpperCase();
-}
-
 const styles = {
-  app: {
-    minHeight: "100vh",
-    background: theme.colors.bg,
-    fontFamily: theme.fonts.body,
-    color: theme.colors.text,
-  },
-
-  header: {
-    position: "sticky",
-    top: 0,
-    zIndex: 1000,
-    height: 72,
+  app: { display: "flex", minHeight: "100vh", background: theme.colors.bg, fontFamily: theme.fonts.body },
+  aside: {
+    width: theme.layout.sidebarWidth,
     background: theme.colors.surface,
-    borderBottom: `1px solid ${theme.colors.border}`,
+    borderRight: `1px solid ${theme.colors.border}`,
     display: "flex",
-    alignItems: "center",
-    padding: "0 22px",
-    gap: 16,
+    flexDirection: "column",
+    padding: "24px 0",
+    boxShadow: "2px 0 5px rgba(0,0,0,0.02)"
   },
-
-  brand: {
-    display: "flex",
-    alignItems: "center",
-    gap: 10,
-    minWidth: 170,
+  logoArea: {
+    padding: "0 24px",
+    marginBottom: 32,
   },
   logo: {
     margin: 0,
-    fontSize: 20,
-    fontWeight: 900,
-    color: theme.colors.text,
+    fontSize: 24,
+    fontWeight: 700,
+    color: theme.colors.primary,
     fontFamily: theme.fonts.heading,
     letterSpacing: "-0.5px",
   },
-  dot: {
-    width: 10,
-    height: 10,
-    borderRadius: 999,
-    background: theme.colors.primary,
-    boxShadow: "0 8px 14px rgba(55,45,6,0.14)",
+  classInfo: {
+    margin: "0 24px 24px",
+    padding: 16,
+    background: "#f3e5f5", // Light purple bg
+    borderRadius: 8,
+    border: `1px solid ${theme.colors.primary}20`,
   },
+  classLabel: { fontSize: 11, textTransform: "uppercase", letterSpacing: "1px", color: theme.colors.primary, fontWeight: 700, marginBottom: 4 },
+  className: { fontWeight: 600, color: "#2c1a4d", fontSize: 15 },
+  switchLink: { fontSize: 12, color: theme.colors.primary, textDecoration: "none", fontWeight: 600, display: "block", marginTop: 8 },
 
-  nav: {
+  nav: { flex: 1, padding: "0 12px" },
+  navList: { listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 4 },
+  navItem: {
     display: "flex",
     alignItems: "center",
-    gap: 10,
-    padding: 6,
-    background: theme.colors.muted,
-    border: `1px solid ${theme.colors.border}`,
-    borderRadius: 999,
-  },
-
-  navLink: (active) => ({
-    display: "inline-flex",
-    alignItems: "center",
-    gap: 10,
-    padding: "10px 14px",
-    borderRadius: 999,
+    gap: 12,
+    padding: "10px 16px",
+    borderRadius: 8,
     textDecoration: "none",
-    color: active ? theme.colors.text : theme.colors.textSecondary,
-    background: active ? theme.colors.secondary : "transparent",
-    border: active ? `1px solid ${theme.colors.border}` : "1px solid transparent",
-    fontWeight: active ? 850 : 700,
-    transition: "background 140ms ease, transform 140ms ease",
-    whiteSpace: "nowrap",
-  }),
-
-  navIcon: {
-    width: 18,
-    height: 18,
-    display: "block",
+    color: theme.colors.textSecondary,
+    fontWeight: 500,
+    fontSize: 14,
+    transition: "all 0.2s ease",
+  },
+  navItemActive: {
+    background: theme.colors.primary + "15", // 15% opacity
+    color: theme.colors.primary,
+    fontWeight: 600,
   },
 
-  spacer: { flex: 1 },
-
-  pill: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: 10,
-    padding: "10px 14px",
-    borderRadius: 999,
-    background: theme.colors.secondary,
+  logoutBtn: {
+    margin: "0 24px",
+    padding: "10px",
+    background: theme.colors.surface,
     border: `1px solid ${theme.colors.border}`,
-    color: theme.colors.text,
-    fontWeight: 800,
-    maxWidth: 360,
-  },
-  pillSub: { fontWeight: 850 },
-  pillLink: {
-    marginLeft: 8,
-    fontSize: 12,
-    fontWeight: 900,
-    color: theme.colors.text,
-    textDecoration: "none",
-    opacity: 0.85,
+    borderRadius: 8,
+    cursor: "pointer",
+    color: theme.colors.error,
+    fontWeight: 600,
+    fontSize: 14,
+    marginTop: "auto",
   },
 
+  main: { flex: 1, padding: 32, minWidth: 0, overflowY: "auto" },
+  topRow: { display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 12, marginBottom: 24 },
   iconBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 999,
-    border: `1px solid ${theme.colors.border}`,
+    width: 40,
+    height: 40,
+    borderRadius: "50%",
+    border: "none",
     background: theme.colors.surface,
     boxShadow: theme.shadows.card,
     cursor: "pointer",
@@ -164,37 +122,12 @@ const styles = {
     alignItems: "center",
     justifyContent: "center",
     fontSize: 20,
+    transition: "transform 0.1s",
   },
-
-  profile: {
-    width: 44,
-    height: 44,
-    borderRadius: 999,
-    border: `1px solid ${theme.colors.border}`,
-    background: theme.colors.accent,
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    fontWeight: 950,
-    color: theme.colors.text,
-    boxShadow: "0 10px 18px rgba(55,45,6,0.08)",
-  },
-
-  logoutBtn: btnStyle("ghost", {
-    padding: "10px 14px",
-    fontWeight: 900,
-  }),
-
-  main: {
-    padding: 28,
-    minWidth: 0,
-    overflowY: "auto",
-  },
-
   toastWrap: {
     position: "fixed",
-    top: 88,
-    right: 22,
+    top: 24,
+    right: 24,
     zIndex: 2000,
     display: "flex",
     flexDirection: "column",
@@ -203,16 +136,23 @@ const styles = {
   },
   toast: {
     background: theme.colors.surface,
-    borderRadius: 14,
+    borderRadius: 12,
     padding: 16,
-    boxShadow: "0 12px 30px rgba(55,45,6,0.12)",
-    borderLeft: `5px solid ${theme.colors.primary}`,
-    border: `1px solid ${theme.colors.border}`,
+    boxShadow: "0 8px 24px rgba(0,0,0,0.12)",
+    borderLeft: `5px solid ${theme.colors.secondary}`,
   },
-  toastTitle: { margin: 0, fontWeight: 900, color: theme.colors.text, fontSize: 14 },
+  toastTitle: { margin: 0, fontWeight: 700, color: theme.colors.text, fontSize: 14 },
   toastMeta: { margin: "4px 0 0", color: theme.colors.textSecondary, fontSize: 13 },
-  toastActions: { marginTop: 12, display: "flex", gap: 10, justifyContent: "flex-end" },
-  toastActionBtn: btnStyle("ghost", { padding: "8px 12px", fontSize: 13 }),
+  toastActions: { marginTop: 12, display: "flex", gap: 12, justifyContent: "flex-end" },
+  toastActionBtn: {
+    background: "transparent",
+    border: "none",
+    color: theme.colors.primary,
+    fontWeight: 600,
+    fontSize: 13,
+    cursor: "pointer",
+    padding: 0,
+  },
 };
 
 export default function Layout({ children, onLogout }) {
@@ -224,8 +164,6 @@ export default function Layout({ children, onLogout }) {
   const [toasts, setToasts] = useState([]);
   const firedRef = useRef(new Set());
 
-  const { selectedClassroom } = useClassroom();
-
   useEffect(() => {
     saveCalendarEvents(events);
   }, [events]);
@@ -235,9 +173,7 @@ export default function Layout({ children, onLogout }) {
     if (!("Notification" in window)) return;
     if (Notification.permission === "default") {
       setTimeout(() => {
-        try {
-          Notification.requestPermission();
-        } catch {}
+        try { Notification.requestPermission(); } catch { }
       }, 1200);
     }
   }, []);
@@ -265,7 +201,7 @@ export default function Layout({ children, onLogout }) {
           if (firedRef.current.has(key)) continue;
           firedRef.current.add(key);
 
-          const timeStr = new Date(e.startISO).toLocaleString([], { hour: "2-digit", minute: "2-digit" });
+          const timeStr = new Date(e.startISO).toLocaleString([], { hour: '2-digit', minute: '2-digit' });
           const tId = makeToastId();
           setToasts((prev) =>
             [{ id: tId, title: e.title || "Upcoming event", meta: `${timeStr}${e.location ? ` • ${e.location}` : ""}`, eventId: e.id }, ...prev].slice(0, 4)
@@ -277,7 +213,7 @@ export default function Layout({ children, onLogout }) {
                 body: `${timeStr}${e.location ? ` • ${e.location}` : ""}`,
               });
             }
-          } catch {}
+          } catch { }
         }
       }
     }, 15_000);
@@ -291,13 +227,17 @@ export default function Layout({ children, onLogout }) {
     setEvents((prev) => prev.map((e) => (e.id === eventId ? { ...e, muted: true } : e)));
   }
 
-  const NavItem = ({ to, label, iconSrc }) => {
+  const { selectedClassroom } = useClassroom();
+
+  const NavItem = ({ to, label, icon }) => {
     const active = location.pathname.startsWith(to);
     return (
-      <Link to={to} style={styles.navLink(active)}>
-        <img src={iconSrc} alt="" aria-hidden="true" style={styles.navIcon} />
-        <span>{label}</span>
-      </Link>
+      <li>
+        <Link to={to} style={{ ...styles.navItem, ...(active ? styles.navItemActive : {}) }}>
+          <span>{icon}</span>
+          <span>{label}</span>
+        </Link>
+      </li>
     );
   };
 
@@ -310,65 +250,59 @@ export default function Layout({ children, onLogout }) {
               <p style={styles.toastTitle}>⏰ &nbsp;{t.title}</p>
               <p style={styles.toastMeta}>{t.meta}</p>
               <div style={styles.toastActions}>
-                <button style={styles.toastActionBtn} onClick={() => { muteEvent(t.eventId); dismissToast(t.id); }}>
-                  Mute
-                </button>
-                <button style={styles.toastActionBtn} onClick={() => dismissToast(t.id)}>
-                  Dismiss
-                </button>
+                <button style={styles.toastActionBtn} onClick={() => { muteEvent(t.eventId); dismissToast(t.id); }}>Mute</button>
+                <button style={styles.toastActionBtn} onClick={() => dismissToast(t.id)}>Dismiss</button>
               </div>
             </div>
           ))}
         </div>
       )}
 
-      {/* ✅ Top Nav (Compass-ish) */}
-      <header style={styles.header}>
-        <div style={styles.brand}>
-          <span style={styles.dot} />
-          <h1 style={styles.logo}>Eddy</h1>
+      <aside style={styles.aside}>
+        <div style={styles.logoArea}>
+          <h1 style={styles.logo}>Praxis</h1>
         </div>
 
-        <nav style={styles.nav} aria-label="Primary">
-          <NavItem to="/dashboard" label="Home" iconSrc={houseIcon} />
-          <NavItem to="/students" label="People" iconSrc={studentsIcon} />
-          <NavItem to="/assessments" label="Assessments" iconSrc={assessmentIcon} />
-          <NavItem to="/block-game" label="Relaxation" iconSrc={assessmentIcon /* placeholder */} />
+        {selectedClassroom && (
+          <div style={styles.classInfo}>
+            <div style={styles.classLabel}>Classroom</div>
+            <div style={styles.className}>{selectedClassroom.name}</div>
+            <Link to="/classrooms" style={styles.switchLink}>Switch ⇄</Link>
+          </div>
+        )}
+
+        <nav style={styles.nav}>
+          <ul style={styles.navList}>
+            <NavItem to="/dashboard" label="Dashboard" icon="📊" />
+            <NavItem to="/students" label="Students" icon="👥" />
+            <NavItem to="/marking" label="Marking" icon="✍️" />
+            <NavItem to="/assessments" label="Assessments" icon="📝" />
+            <NavItem to="/block-game" label="Relaxation" icon="🧱" />
+          </ul>
         </nav>
 
-        <div style={styles.spacer} />
-
-        {/* Classroom pill */}
-        {selectedClassroom ? (
-          <div style={styles.pill}>
-            <span style={styles.pillSub}>{selectedClassroom.name}</span>
-            <Link to="/classrooms" style={styles.pillLink}>Switch</Link>
-          </div>
-        ) : null}
-
-        <button
-          type="button"
-          aria-label="Calendar"
-          title="Calendar"
-          style={styles.iconBtn}
-          onClick={() => setCalendarOpen(true)}
-        >
-          📅
-        </button>
-
-        <div style={styles.profile} title="Profile">
-          {initials("User")}
-        </div>
-
-        {onLogout ? (
+        {onLogout && (
           <button onClick={onLogout} style={styles.logoutBtn}>
             Logout
           </button>
-        ) : null}
-      </header>
+        )}
+      </aside>
 
       <main style={styles.main}>
+        <div style={styles.topRow}>
+          <button
+            type="button"
+            aria-label="Calendar"
+            title="Calendar"
+            style={styles.iconBtn}
+            onClick={() => setCalendarOpen(true)}
+          >
+            📅
+          </button>
+        </div>
+
         {children}
+
         <CalendarModal open={calendarOpen} onClose={() => setCalendarOpen(false)} events={events} setEvents={setEvents} />
       </main>
     </div>
