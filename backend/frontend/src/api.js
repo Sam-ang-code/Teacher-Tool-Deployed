@@ -1,0 +1,213 @@
+import axios from "axios";
+
+// If running locally, talk to backend on :4000
+// If deployed (Cloud Run), use same-origin + /api prefix
+const BASE =
+  import.meta.env.MODE === "development"
+    ? "http://localhost:4000"
+    : "/api";
+
+let token = localStorage.getItem("token") || null;
+
+export function setToken(t) {
+  token = t;
+  if (t) localStorage.setItem("token", t);
+  else localStorage.removeItem("token");
+}
+
+export function getToken() {
+  return token;
+}
+
+function authHeaders() {
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+export const api = {
+  // AUTH
+  login(email, password) {
+    return axios.post(`${BASE}/auth/login`, { email, password });
+  },
+
+  signup(email, password, name) {
+    return axios.post(`${BASE}/auth/signup`, { email, password, name });
+  },
+
+  // CLASSROOMS
+  getClassrooms() {
+    return axios.get(`${BASE}/classrooms`, { headers: authHeaders() });
+  },
+  createClassroom(data) {
+    return axios.post(`${BASE}/classrooms`, data, { headers: authHeaders() });
+  },
+
+  // STUDENTS
+  getStudents(params = {}) {
+    return axios.get(`${BASE}/students`, {
+      headers: authHeaders(),
+      params, // { classroomId: ... }
+    });
+  },
+
+  createStudent(payload) {
+    return axios.post(`${BASE}/students`, payload, { headers: authHeaders() });
+  },
+
+  getStudent(id) {
+    return axios.get(`${BASE}/students/${id}`, { headers: authHeaders() });
+  },
+
+  getStudentSummary(id) {
+    return axios.get(`${BASE}/students/${id}/summary`, { headers: authHeaders() });
+  },
+
+  // NOTES
+  getNotes(studentId) {
+    return axios.get(`${BASE}/notes/student/${studentId}`, {
+      headers: authHeaders(),
+    });
+  },
+
+  addNote(payload) {
+    return axios.post(`${BASE}/notes`, payload, { headers: authHeaders() });
+  },
+
+  // SIMPLE MARKING (single question)
+  markAnswer(payload) {
+    return axios.post(`${BASE}/marking`, payload, { headers: authHeaders() });
+  },
+
+  // ASSESSMENTS – JSON import
+  importAssessment(data) {
+    return axios.post(`${BASE}/assessments/import`, data, {
+      headers: authHeaders(),
+    });
+  },
+
+  // ASSESSMENTS – list/get/update
+  listAssessments: async (params = {}) =>
+    (
+      await axios.get(`${BASE}/assessments`, {
+        headers: authHeaders(),
+        params, // { classroomId: ... }
+      })
+    ).data,
+
+  getAssessment: async (id) =>
+    (
+      await axios.get(`${BASE}/assessments/${id}`, {
+        headers: authHeaders(),
+      })
+    ).data,
+
+  updateAssessment: async (id, patch) =>
+    (
+      await axios.patch(`${BASE}/assessments/${id}`, patch, {
+        headers: authHeaders(),
+      })
+    ).data,
+
+  // ASSESSMENT PDF IMPORT
+
+  importAssessmentFromPdf({ paperFile, markingFile, title, subject, classroomId, mode }) {
+    const formData = new FormData();
+    if (!paperFile) throw new Error("paperFile is required");
+
+    formData.append("paper", paperFile);
+    if (markingFile) formData.append("marking", markingFile);
+    if (title) formData.append("title", title);
+    if (subject) formData.append("subject", subject);
+    if (classroomId) formData.append("classroomId", classroomId);
+    if (mode) formData.append("mode", mode);
+
+    return axios.post(`${BASE}/assessments/import/pdf`, formData, {
+      headers: { ...authHeaders() },
+    });
+  },
+
+
+  // STUDENT ANSWERS PDF IMPORT
+  importStudentAnswersFromPdf(assessmentId, studentId, answersPdf) {
+    const formData = new FormData();
+    formData.append("answersPdf", answersPdf);
+
+    return axios.post(
+      `${BASE}/marking/assessment/${assessmentId}/student/${studentId}/import/pdf`,
+      formData,
+      { headers: { ...authHeaders() } }
+    );
+  },
+
+
+  // FULL ASSESSMENT MARKING
+  gradeAssessment(assessmentId, studentId, answers) {
+    return axios.post(
+      `${BASE}/marking/assessment/${assessmentId}/student/${studentId}`,
+      { answers },
+      { headers: authHeaders() }
+    );
+  },
+
+  // BATCH MARKING
+  batchMarkAssessments(assessmentId, files) {
+    const formData = new FormData();
+    files.forEach((file) => {
+      formData.append("papers", file);
+    });
+
+    return axios.post(
+      `${BASE}/marking/assessment/${assessmentId}/batch`,
+      formData,
+      {
+        headers: {
+          ...authHeaders(),
+          "Content-Type": "multipart/form-data",
+        },
+      }
+    );
+  },
+
+  // REPORTS
+  generateReport(studentId) {
+    return axios.post(`${BASE}/reports`, { studentId }, { headers: authHeaders() });
+  },
+
+  // SUBMISSIONS
+  getSubmission: async (id) =>
+    (
+      await axios.get(`${BASE}/submissions/${id}`, {
+        headers: authHeaders(),
+      })
+    ).data,
+
+  reviewSubmissionAnswer: async (submissionId, questionIndex, patch) =>
+    (
+      await axios.patch(
+        `${BASE}/submissions/${submissionId}/answers/${questionIndex}`,
+        patch,
+        { headers: authHeaders() }
+      )
+    ).data,
+
+  // BLOCK GAME LEADERBOARD
+  getBlockGameLeaderboard: async (limit = 20) =>
+    (
+      await axios.get(`${BASE}/blockgame/leaderboard`, {
+        params: { limit },
+        // no auth required, but sending it is fine
+        headers: authHeaders(),
+      })
+    ).data,
+
+  submitBlockGameScore: async (name, score) =>
+    (
+      await axios.post(
+        `${BASE}/blockgame/score`,
+        { name, score },
+        { headers: authHeaders() }
+      )
+    ).data,
+};
+
+export default api;
+
