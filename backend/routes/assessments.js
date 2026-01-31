@@ -1,97 +1,19 @@
 // backend/routes/assessments.js
 import express from "express";
 import fs from "fs/promises";
-import path from "path";
-import os from "os";
-import crypto from "crypto";
 import multer from "multer";
-import { spawn } from "child_process";
+
 import Assessment from "../models/Assessment.js";
 import Submission from "../models/Submission.js";
-import { buildAssessmentHybrid } from "../ai/assessmentImport.js";
-import { buildAssessmentDeterministic } from "../ai/hscDeterministicImport.js";
 import { fastImportPdf } from "../ai/fastImport.js";
 
-// ✅ Auth
+
+
+// ✅ Auth (fix CJS->ESM mismatch by importing as ESM)
 import { requireAuth } from "./middleware.js";
 
 const router = express.Router();
-
-// ---------------------------
-// Cloud Run safe upload dir
-// ---------------------------
-const TMP_UPLOADS = process.env.UPLOAD_DIR || path.join(os.tmpdir(), "uploads");
-
-// Multer storing directly to /tmp
-const upload = multer({ dest: path.join(os.tmpdir(), "uploads") });
-
-
-// ---------------------------
-// Deterministic pipeline paths
-// ---------------------------
-const ROUTES_DIR = path.dirname(new URL(import.meta.url).pathname);
-const BACKEND_DIR = path.resolve(ROUTES_DIR, ".."); // backend/
-const HSC_DIR = path.join(BACKEND_DIR, "hsc");
-
-const HSC_PY = path.join(HSC_DIR, "python", "extract_pdf_text.py");
-const HSC_PARSE_MG = path.join(HSC_DIR, "node", "parse_marking_guide.mjs");
-const HSC_PARSE_EXAM = path.join(HSC_DIR, "node", "exam_questions.mjs");
-
-const TMP_HSC = process.env.HSC_TMP_DIR || path.join(os.tmpdir(), "hsc");
-
-// Prefer venv python if you set PYTHON_BIN, else python3
-const PYTHON_BIN = process.env.PYTHON_BIN || "python3";
-
-function runCmd(cmd, args, opts = {}) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, {
-      stdio: ["ignore", "pipe", "pipe"],
-      ...opts,
-    });
-
-    let stdout = "";
-    let stderr = "";
-
-    child.stdout.on("data", (d) => (stdout += d.toString()));
-    child.stderr.on("data", (d) => (stderr += d.toString()));
-
-    child.on("error", reject);
-    child.on("close", (code) => {
-      if (code === 0) resolve({ stdout, stderr });
-      else {
-        const err = new Error(
-          `Command failed: ${cmd} ${args.join(" ")} (exit ${code})\n${stderr}`
-        );
-        err.code = code;
-        err.stdout = stdout;
-        err.stderr = stderr;
-        reject(err);
-      }
-    });
-  });
-}
-
-function toQuestionFormat(examQuestions, rubricMap) {
-  // Your DB expects:
-  // { number, prompt, type, points, markingGuide: {criteriaText, sampleAnswer, alsoAccept} }
-  return (examQuestions || []).map((q) => {
-    const key = String(q.qNum); // basic mapping: "6", "7", etc
-    const r = rubricMap?.[key] || null;
-
-    return {
-      number: q.qNum,
-      section: q.section || null,
-      prompt: q.text || "",
-      type: "extended",
-      points: r?.maxPoints ?? null,
-      markingGuide: {
-        criteriaText: r?.criteriaText ?? "",
-        sampleAnswer: r?.sampleAnswer ?? "",
-        alsoAccept: [],
-      },
-    };
-  });
-}
+const upload = multer({ dest: "uploads/" });
 
 // Protect all routes
 router.use(requireAuth);
@@ -133,8 +55,6 @@ router.post("/import", async (req, res) => {
  *   - marking : marking guidelines PDF (optional)
  *   - title   : string
  *   - subject : string
- *
- * Uses deterministic pipeline on deploy.
  */
 router.post(
   "/import/pdf",
@@ -144,7 +64,7 @@ router.post(
   ]),
   async (req, res) => {
     try {
-      const { title, subject, classroomId, mode } = req.body;
+      const { title, subject, classroomId } = req.body;
       const paperFile = req.files?.paper?.[0];
       const markingFile = req.files?.marking?.[0];
 
@@ -152,16 +72,20 @@ router.post(
         return res.status(400).json({ error: "paper PDF is required" });
       }
 
+      // Read PDFs as buffers for vision processing
       const paperBuf = await fs.readFile(paperFile.path);
-      const markingBuf = markingFile ? await fs.readFile(markingFile.path) : null;
 
-      console.log(`[Assessment Import] Using mode: ${mode || "gpt5"}`);
+      let markingBuf = null;
+      if (markingFile) {
+        markingBuf = await fs.readFile(markingFile.path);
+      }
 
-      // Use fastImportPdf with mode selection (regex, gpt5, finetuned)
+      console.log(`[Assessment Import] Using Fast Text-First Import`);
+
+      // Use fast text-first import (falls back to vision for scanned PDFs)
       const parsed = await fastImportPdf(paperBuf, markingBuf, {
         title: title || "Imported exam",
-        subject: subject || "",
-        mode: mode || "gpt5",
+        subject,
       });
 
       if (!parsed || !Array.isArray(parsed.questions)) {
@@ -178,28 +102,41 @@ router.post(
         questions: parsed.questions,
       });
 
+      // Cleanup temp files
+      try {
+        await fs.unlink(paperFile.path);
+        if (markingFile) await fs.unlink(markingFile.path);
+      } catch { }
+
       res.json(assessment);
     } catch (err) {
       console.error("Error importing assessment from PDF:", err);
+
+      // Cleanup temp files on error too
+      try {
+        if (req.files?.paper?.[0]) await fs.unlink(req.files.paper[0].path);
+        if (req.files?.marking?.[0]) await fs.unlink(req.files.marking[0].path);
+      } catch { }
+
       res.status(500).json({ error: "Failed to import assessment from PDF" });
     }
   }
 );
-
 
 /**
  * GET /assessments
  */
 router.get("/", async (req, res) => {
   const query = { teacherId: req.teacherId };
-  if (req.query.classroomId) query.classroomId = req.query.classroomId;
-
+  if (req.query.classroomId) {
+    query.classroomId = req.query.classroomId;
+  }
   const assessments = await Assessment.find(query)
     .sort({ createdAt: -1 })
     .select("title subject date");
-
   res.json(assessments);
 });
+
 
 /**
  * GET /assessments/:id
@@ -235,19 +172,24 @@ router.patch("/:id", async (req, res) => {
     if (typeof subject === "string") assessment.subject = subject;
 
     if (Array.isArray(questions)) {
+      // Normalize + harden against UI sending "MCQ"/"Short"/etc
       const normalized = questions.map((q) => {
         const qq = { ...q };
 
         if (typeof qq.type === "string") {
           const t = qq.type.trim().toLowerCase();
+          // keep only allowed values
           qq.type = ["mcq", "short", "extended"].includes(t) ? t : "short";
         }
 
+        // Ensure markingGuide shape exists (optional but helps avoid undefined issues)
         if (qq.markingGuide && typeof qq.markingGuide === "object") {
           qq.markingGuide = {
             criteriaText: qq.markingGuide.criteriaText ?? "",
             sampleAnswer: qq.markingGuide.sampleAnswer ?? "",
-            alsoAccept: Array.isArray(qq.markingGuide.alsoAccept) ? qq.markingGuide.alsoAccept : [],
+            alsoAccept: Array.isArray(qq.markingGuide.alsoAccept)
+              ? qq.markingGuide.alsoAccept
+              : [],
           };
         }
 
@@ -261,24 +203,35 @@ router.patch("/:id", async (req, res) => {
     res.json(assessment);
   } catch (err) {
     console.error("PATCH /assessments/:id failed:", err);
-    if (err?.name === "ValidationError") return res.status(400).json({ error: err.message });
+
+    // Return useful error instead of generic 500
+    if (err?.name === "ValidationError") {
+      return res.status(400).json({ error: err.message });
+    }
+
     res.status(500).json({ error: "Failed to update assessment" });
   }
 });
 
+
+
 /**
  * GET /assessments/:id/results.csv
+ * Export per-student totals for this assessment as CSV.
  */
 router.get("/:id/results.csv", async (req, res) => {
   try {
     const assessmentId = req.params.id;
 
+    // Ownership check
     const assessment = await Assessment.findOne({
       _id: assessmentId,
       teacherId: req.teacherId,
     });
 
-    if (!assessment) return res.status(404).json({ error: "Not found" });
+    if (!assessment) {
+      return res.status(404).json({ error: "Not found" });
+    }
 
     const submissions = await Submission.find({
       assessment: assessmentId,
@@ -301,7 +254,10 @@ router.get("/:id/results.csv", async (req, res) => {
     const lines = [header.join(","), ...rows.map((r) => r.join(","))];
 
     res.setHeader("Content-Type", "text/csv");
-    res.setHeader("Content-Disposition", `attachment; filename="assessment-${assessmentId}-results.csv"`);
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="assessment-${assessmentId}-results.csv"`
+    );
     res.send(lines.join("\n"));
   } catch (err) {
     console.error("Error exporting results CSV:", err);
@@ -310,3 +266,4 @@ router.get("/:id/results.csv", async (req, res) => {
 });
 
 export default router;
+

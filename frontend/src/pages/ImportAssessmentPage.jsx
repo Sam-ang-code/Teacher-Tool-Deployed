@@ -82,7 +82,6 @@ export default function ImportAssessmentPage() {
   const [markingFile, setMarkingFile] = useState(null);
   const [title, setTitle] = useState("");
   const [subject, setSubject] = useState("");
-  const [aiMode, setAiMode] = useState("gpt5"); // "regex" | "gpt5" | "finetuned"
 
   // common
   const [loading, setLoading] = useState(false);
@@ -175,7 +174,6 @@ export default function ImportAssessmentPage() {
         title,
         subject,
         classroomId: selectedClassroom?._id,
-        mode: aiMode,
       });
 
       setCreatedAssessment(res.data);
@@ -265,64 +263,6 @@ export default function ImportAssessmentPage() {
           <p style={styles.p}>
             Upload the exam paper PDF, and optionally the marking guidelines PDF.
           </p>
-
-          {/* AI Mode Selector */}
-          <div style={{ marginBottom: 24 }}>
-            <label style={styles.label}>AI Processing Mode</label>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                onClick={() => setAiMode("regex")}
-                style={{
-                  ...btnStyle(aiMode === "regex" ? "primary" : "ghost"),
-                  flex: 1,
-                  minWidth: 100,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  padding: '10px 12px',
-                  background: aiMode === "regex" ? '#11998e' : undefined,
-                }}
-              >
-                <span style={{ fontSize: 14, fontWeight: 700 }}>⚡ Regex</span>
-                <span style={{ fontSize: 10, opacity: 0.8, marginTop: 2 }}>Fast • Free</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setAiMode("gpt5")}
-                style={{
-                  ...btnStyle(aiMode === "gpt5" ? "primary" : "ghost"),
-                  flex: 1,
-                  minWidth: 100,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  padding: '10px 12px',
-                  background: aiMode === "gpt5" ? theme.colors.primary : undefined,
-                }}
-              >
-                <span style={{ fontSize: 14, fontWeight: 700 }}>🧠 GPT-5</span>
-                <span style={{ fontSize: 10, opacity: 0.8, marginTop: 2 }}>Slow • Accurate</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setAiMode("finetuned")}
-                style={{
-                  ...btnStyle(aiMode === "finetuned" ? "primary" : "ghost"),
-                  flex: 1,
-                  minWidth: 100,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  padding: '10px 12px',
-                  background: aiMode === "finetuned" ? '#f5576c' : undefined,
-                }}
-              >
-                <span style={{ fontSize: 14, fontWeight: 700 }}>🎯 Trained</span>
-                <span style={{ fontSize: 10, opacity: 0.8, marginTop: 2 }}>Fast • Smart</span>
-              </button>
-            </div>
-          </div>
 
           <form onSubmit={uploadPdf}>
             <div style={{ marginBottom: 16 }}>
