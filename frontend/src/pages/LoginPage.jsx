@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { api } from "../api.js";
 import { theme, btnStyle } from "../theme";
+import logoImg from "../assets/nav/logo.png";
 
 const styles = {
   container: {
@@ -21,12 +22,10 @@ const styles = {
     border: `1px solid ${theme.colors.border}`,
     textAlign: "center",
   },
-  title: {
-    margin: "0 0 24px",
-    fontSize: 28,
-    fontWeight: 700,
-    color: theme.colors.primary,
-    fontFamily: theme.fonts.heading,
+  logo: {
+    height: 64,
+    width: "auto",
+    marginBottom: 16,
   },
   inputGroup: { marginBottom: 16, textAlign: "left" },
   label: { display: "block", marginBottom: 6, fontSize: 13, fontWeight: 600, color: theme.colors.textSecondary },
@@ -100,7 +99,7 @@ export default function LoginPage({ onLogin }) {
   return (
     <div style={styles.container}>
       <div style={styles.card}>
-        <h1 style={styles.title}>Eddy</h1>
+        <img src={logoImg} alt="Eddy" style={styles.logo} />
 
         <form onSubmit={handleSubmit}>
           {isSignup && (

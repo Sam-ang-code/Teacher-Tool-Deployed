@@ -329,7 +329,6 @@ export default function Layout({ children, onLogout }) {
           <NavItem to="/dashboard" label="Home" iconSrc={houseIcon} />
           <NavItem to="/students" label="People" iconSrc={studentsIcon} />
           <NavItem to="/assessments" label="Assessments" iconSrc={assessmentIcon} />
-          <NavItem to="/block-game" label="Relaxation" iconSrc={assessmentIcon /* placeholder */} />
         </nav>
 
         <div style={styles.spacer} />

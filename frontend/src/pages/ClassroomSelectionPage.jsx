@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useClassroom } from "../context/ClassroomContext";
 import { theme } from "../theme";
+import logoImg from "../assets/nav/logo.png";
 
 // Eddy Palette - Using theme colors plus some vibrant variations for cards if needed, 
 // but let's stick closer to the theme or subtle variations.
@@ -27,7 +28,7 @@ const styles = {
         boxShadow: "0 1px 4px rgba(0,0,0,0.05)",
     },
     logoRow: { display: "flex", alignItems: "center", gap: 12 },
-    logoText: { fontSize: 24, color: theme.colors.primary, fontWeight: 700, margin: 0, fontFamily: theme.fonts.heading },
+    logo: { height: 48, width: "auto" },
 
     iconBtn: {
         background: "transparent",
@@ -231,7 +232,7 @@ function ClassroomSelectionPage({ onLogout }) {
             <header style={styles.topBar}>
                 <div style={styles.logoRow}>
                     {/* REMOVED HAMBURGER MENU */}
-                    <h1 style={styles.logoText}>Eddy</h1>
+                    <img src={logoImg} alt="Eddy" style={styles.logo} />
                 </div>
 
                 <div style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
