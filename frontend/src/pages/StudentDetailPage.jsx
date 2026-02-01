@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { api } from "../api";
 import { jsPDF } from "jspdf";
+import { btnStyle } from "../theme";
 
 
 /**
@@ -46,7 +47,7 @@ export default function StudentDetailPage() {
 
   // chosenOptions: { [choiceGroupKey]: questionId }
   const [chosenOptions, setChosenOptions] = useState({});
-  
+
 
   const [answersFile, setAnswersFile] = useState(null);
   const [importingAnswers, setImportingAnswers] = useState(false);
@@ -209,56 +210,56 @@ export default function StudentDetailPage() {
   }
 
   async function handleImportAnswersPdf() {
-  if (!assessmentId || !selectedAssessment) {
-    alert("Select an assessment first.");
-    return;
-  }
-  if (!answersFile) {
-    alert("Choose a student answers PDF first.");
-    return;
-  }
-
-  try {
-    setImportingAnswers(true);
-
-    const res = await api.importStudentAnswersFromPdf(
-      assessmentId,
-      id,
-      answersFile
-    );
-
-    const importedAnswers = res.data?.answers;
-    if (!Array.isArray(importedAnswers)) {
-      alert("Import failed: backend did not return answers[]");
+    if (!assessmentId || !selectedAssessment) {
+      alert("Select an assessment first.");
+      return;
+    }
+    if (!answersFile) {
+      alert("Choose a student answers PDF first.");
       return;
     }
 
-    // Fill answersByQuestionId using question _id mapping
-    const nextAnswersMap = {};
-    const nextChosen = { ...chosenOptions };
+    try {
+      setImportingAnswers(true);
 
-    assessmentQuestions.forEach((q, idx) => {
-      const qid = String(q._id);
-      const ans = (importedAnswers[idx] || "").trim();
-      if (ans) nextAnswersMap[qid] = ans;
+      const res = await api.importStudentAnswersFromPdf(
+        assessmentId,
+        id,
+        answersFile
+      );
 
-      // If an optional choice question has text, auto-select it
-      if (q.choiceGroupKey && ans) {
-        nextChosen[q.choiceGroupKey] = qid;
+      const importedAnswers = res.data?.answers;
+      if (!Array.isArray(importedAnswers)) {
+        alert("Import failed: backend did not return answers[]");
+        return;
       }
-    });
 
-    setAnswersByQuestionId((prev) => ({ ...prev, ...nextAnswersMap }));
-    setChosenOptions(nextChosen);
+      // Fill answersByQuestionId using question _id mapping
+      const nextAnswersMap = {};
+      const nextChosen = { ...chosenOptions };
 
-    alert("Imported answers and filled the fields.");
-  } catch (e) {
-    console.error(e);
-    alert("Failed to import answers PDF. Check backend logs.");
-  } finally {
-    setImportingAnswers(false);
+      assessmentQuestions.forEach((q, idx) => {
+        const qid = String(q._id);
+        const ans = (importedAnswers[idx] || "").trim();
+        if (ans) nextAnswersMap[qid] = ans;
+
+        // If an optional choice question has text, auto-select it
+        if (q.choiceGroupKey && ans) {
+          nextChosen[q.choiceGroupKey] = qid;
+        }
+      });
+
+      setAnswersByQuestionId((prev) => ({ ...prev, ...nextAnswersMap }));
+      setChosenOptions(nextChosen);
+
+      alert("Imported answers and filled the fields.");
+    } catch (e) {
+      console.error(e);
+      alert("Failed to import answers PDF. Check backend logs.");
+    } finally {
+      setImportingAnswers(false);
+    }
   }
-}
 
   async function generateReport() {
     try {
@@ -522,26 +523,26 @@ export default function StudentDetailPage() {
             </select>
           </label>
         </div>
-<div style={{ marginBottom: "0.75rem" }}>
-  <label style={{ display: "block", marginBottom: 6 }}>
-    Import student answers (PDF):
-  </label>
+        <div style={{ marginBottom: "0.75rem" }}>
+          <label style={{ display: "block", marginBottom: 6 }}>
+            Import student answers (PDF):
+          </label>
 
-  <input
-    type="file"
-    accept="application/pdf"
-    onChange={(e) => setAnswersFile(e.target.files?.[0] || null)}
-  />
+          <input
+            type="file"
+            accept="application/pdf"
+            onChange={(e) => setAnswersFile(e.target.files?.[0] || null)}
+          />
 
-  <button
-    type="button"
-    onClick={handleImportAnswersPdf}
-    disabled={!assessmentId || !answersFile || importingAnswers}
-    style={{ marginLeft: 10 }}
-  >
-    {importingAnswers ? "Importing…" : "Import answers"}
-  </button>
-</div>
+          <button
+            type="button"
+            onClick={handleImportAnswersPdf}
+            disabled={!assessmentId || !answersFile || importingAnswers}
+            style={btnStyle("primary", { marginLeft: 10, opacity: (!assessmentId || !answersFile || importingAnswers) ? 0.6 : 1 })}
+          >
+            {importingAnswers ? "Importing…" : "📥 Import answers"}
+          </button>
+        </div>
 
 
         {!assessmentId ? (
@@ -678,8 +679,8 @@ export default function StudentDetailPage() {
               </div>
             )}
 
-            <button type="submit" disabled={grading}>
-              {grading ? "Grading…" : "Grade assessment"}
+            <button type="submit" disabled={grading} style={btnStyle("primary", { opacity: grading ? 0.6 : 1 })}>
+              {grading ? "Grading…" : "✅ Grade assessment"}
             </button>
 
             {lastGradeSummary && (

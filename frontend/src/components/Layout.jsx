@@ -8,6 +8,7 @@ import { theme, btnStyle } from "../theme";
 import houseIcon from "../assets/nav/house.svg";
 import studentsIcon from "../assets/nav/students.svg";
 import assessmentIcon from "../assets/nav/assessment.svg";
+import logoImg from "../assets/nav/logo.png";
 
 // Calendar events are stored locally for now (fast + no backend work needed).
 const CAL_STORAGE_KEY = "momo_calendar_events_v1";
@@ -82,12 +83,8 @@ const styles = {
     minWidth: 170,
   },
   logo: {
-    margin: 0,
-    fontSize: 20,
-    fontWeight: 900,
-    color: theme.colors.text,
-    fontFamily: theme.fonts.heading,
-    letterSpacing: "-0.5px",
+    height: 48,
+    width: "auto",
   },
   dot: {
     width: 10,
@@ -237,7 +234,7 @@ export default function Layout({ children, onLogout }) {
       setTimeout(() => {
         try {
           Notification.requestPermission();
-        } catch {}
+        } catch { }
       }, 1200);
     }
   }, []);
@@ -277,7 +274,7 @@ export default function Layout({ children, onLogout }) {
                 body: `${timeStr}${e.location ? ` • ${e.location}` : ""}`,
               });
             }
-          } catch {}
+          } catch { }
         }
       }
     }, 15_000);
@@ -325,8 +322,7 @@ export default function Layout({ children, onLogout }) {
       {/* ✅ Top Nav (Compass-ish) */}
       <header style={styles.header}>
         <div style={styles.brand}>
-          <span style={styles.dot} />
-          <h1 style={styles.logo}>Eddy</h1>
+          <img src={logoImg} alt="Eddy" style={styles.logo} />
         </div>
 
         <nav style={styles.nav} aria-label="Primary">

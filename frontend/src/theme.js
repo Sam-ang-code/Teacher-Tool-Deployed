@@ -74,8 +74,8 @@ export const btnStyle = (type = "primary", extra = {}) => {
 
     const variants = {
         primary: {
-            background: "#E53935",                // TEMP: red for testing
-            color: "#FFFFFF",                     // white text on red
+            background: "#42A5F5",                // Light blue
+            color: "#FFFFFF",
         },
         secondary: {
             background: theme.colors.secondary,   // #FFF1D4
