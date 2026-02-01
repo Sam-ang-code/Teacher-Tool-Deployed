@@ -292,46 +292,36 @@ export default function AssessmentsPage() {
               <div style={{ ...styles.row2, marginTop: 16 }}>
                 <div>
                   <label style={{ fontSize: 12, fontWeight: 700, marginBottom: 4, display: 'block' }}>Paper PDF</label>
-                  <div style={{
-                    padding: 16,
-                    border: `1px solid ${theme.colors.border}`,
-                    borderRadius: 10,
-                    background: theme.colors.muted,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 12
-                  }}>
-                    <input
-                      type="file"
-                      accept="application/pdf"
-                      style={{ fontSize: 14 }}
-                      onChange={(e) => setPaperFile(e.target.files?.[0] || null)}
-                    />
-                    {paperFile && (
-                      <span style={{ fontSize: 12, color: theme.colors.success, fontWeight: 600 }}>✓ {paperFile.name}</span>
-                    )}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <label style={btnStyle("primary", { cursor: 'pointer', display: 'inline-block' })}>
+                      Choose File
+                      <input
+                        type="file"
+                        accept="application/pdf"
+                        style={{ display: 'none' }}
+                        onChange={(e) => setPaperFile(e.target.files?.[0] || null)}
+                      />
+                    </label>
+                    <span style={{ fontSize: 13, color: paperFile ? theme.colors.text : theme.colors.textSecondary }}>
+                      {paperFile ? paperFile.name : 'No file chosen'}
+                    </span>
                   </div>
                 </div>
                 <div>
                   <label style={{ fontSize: 12, fontWeight: 700, marginBottom: 4, display: 'block' }}>Marking guide PDF</label>
-                  <div style={{
-                    padding: 16,
-                    border: `1px solid ${theme.colors.border}`,
-                    borderRadius: 10,
-                    background: theme.colors.muted,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 12
-                  }}>
-                    <input
-                      type="file"
-                      accept="application/pdf"
-                      style={{ fontSize: 14 }}
-                      onChange={(e) => setMarkingFile(e.target.files?.[0] || null)}
-                    />
-                    {markingFile && (
-                      <span style={{ fontSize: 12, color: theme.colors.success, fontWeight: 600 }}>✓ {markingFile.name}</span>
-                    )}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <label style={btnStyle("primary", { cursor: 'pointer', display: 'inline-block' })}>
+                      Choose File
+                      <input
+                        type="file"
+                        accept="application/pdf"
+                        style={{ display: 'none' }}
+                        onChange={(e) => setMarkingFile(e.target.files?.[0] || null)}
+                      />
+                    </label>
+                    <span style={{ fontSize: 13, color: markingFile ? theme.colors.text : theme.colors.textSecondary }}>
+                      {markingFile ? markingFile.name : 'No file chosen'}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -343,9 +333,9 @@ export default function AssessmentsPage() {
                   onChange={(e) => setImportModel(e.target.value)}
                   style={{ ...styles.input, cursor: "pointer", maxWidth: 300 }}
                 >
-                  <option value="regex">🚀 Regex (Fast, Free)</option>
-                  <option value="gpt5">🧠 GPT-5 (Slow, Most Accurate)</option>
-                  <option value="finetuned">⚡ Fine-tuned Model (Balanced)</option>
+                  <option value="regex">Regex (Fast, Free)</option>
+                  <option value="gpt5">GPT-5 (Slow, Most Accurate)</option>
+                  <option value="finetuned">Fine-tuned Model (Balanced)</option>
                 </select>
                 <div style={{ fontSize: 11, color: theme.colors.textSecondary, marginTop: 4 }}>
                   {importModel === "regex" && "Fast pattern matching - free but may miss complex formatting."}

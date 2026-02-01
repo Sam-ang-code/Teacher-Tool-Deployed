@@ -551,11 +551,11 @@ export default function StudentDetailPage() {
   return (
     <div style={styles.container}>
       <Link to="/students" style={styles.backLink}>← Back to students</Link>
-      <h1 style={styles.title}>📚 Student: {student.name}</h1>
+      <h1 style={styles.title}>Student: {student.name}</h1>
 
       {/* Notes section */}
       <section style={styles.section}>
-        <h2 style={styles.sectionTitle}>📝 Notes</h2>
+        <h2 style={styles.sectionTitle}>Notes</h2>
         <form onSubmit={handleAddNote}>
           <textarea
             rows={3}
@@ -565,7 +565,7 @@ export default function StudentDetailPage() {
             onChange={(e) => setNewNote(e.target.value)}
           />
           <button type="submit" style={btnStyle("primary", { marginTop: 12 })}>
-            💾 Save note
+            Save note
           </button>
         </form>
 
@@ -587,9 +587,9 @@ export default function StudentDetailPage() {
 
       {/* Report section */}
       <section style={styles.section}>
-        <h2 style={styles.sectionTitle}>📄 Create Report</h2>
+        <h2 style={styles.sectionTitle}>Create Report</h2>
         <button onClick={generateReport} disabled={loadingReport} style={btnStyle("blue", { opacity: loadingReport ? 0.6 : 1 })}>
-          {loadingReport ? "Generating..." : "✨ Generate report"}
+          {loadingReport ? "Generating..." : "Generate report"}
         </button>
 
         {error && <div style={styles.errorBox}>{error}</div>}
@@ -645,7 +645,7 @@ export default function StudentDetailPage() {
               onClick={downloadReportPdf}
               style={btnStyle("primary", { marginTop: 12 })}
             >
-              📥 Download as PDF
+              Download as PDF
             </button>
           </div>
         )}
@@ -653,7 +653,7 @@ export default function StudentDetailPage() {
 
       {/* Whole assessment grading section (Option A UI) */}
       <section style={styles.section}>
-        <h2 style={styles.sectionTitle}>📊 Grade Whole Assessment</h2>
+        <h2 style={styles.sectionTitle}>Grade Whole Assessment</h2>
 
         <div style={{ marginBottom: 16 }}>
           <label style={styles.label}>Assessment</label>
@@ -675,19 +675,25 @@ export default function StudentDetailPage() {
         <div style={{ marginBottom: 16 }}>
           <label style={styles.label}>Import student answers (PDF)</label>
           <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-            <input
-              type="file"
-              accept="application/pdf"
-              onChange={(e) => setAnswersFile(e.target.files?.[0] || null)}
-              style={{ fontSize: 14 }}
-            />
+            <label style={btnStyle("primary", { cursor: 'pointer', display: 'inline-block' })}>
+              Choose File
+              <input
+                type="file"
+                accept="application/pdf"
+                onChange={(e) => setAnswersFile(e.target.files?.[0] || null)}
+                style={{ display: 'none' }}
+              />
+            </label>
+            <span style={{ fontSize: 13, color: answersFile ? theme.colors.text : theme.colors.textSecondary }}>
+              {answersFile ? answersFile.name : 'No file chosen'}
+            </span>
             <button
               type="button"
               onClick={handleImportAnswersPdf}
               disabled={!assessmentId || !answersFile || importingAnswers}
-              style={btnStyle("primary", { opacity: (!assessmentId || !answersFile || importingAnswers) ? 0.6 : 1 })}
+              style={btnStyle("blue", { opacity: (!assessmentId || !answersFile || importingAnswers) ? 0.6 : 1 })}
             >
-              {importingAnswers ? "Importing…" : "📥 Import answers"}
+              {importingAnswers ? "Importing…" : "Import answers"}
             </button>
           </div>
         </div>
@@ -819,12 +825,12 @@ export default function StudentDetailPage() {
             )}
 
             <button type="submit" disabled={grading} style={btnStyle("primary", { opacity: grading ? 0.6 : 1 })}>
-              {grading ? "Grading…" : "✅ Grade assessment"}
+              {grading ? "Grading…" : "Grade assessment"}
             </button>
 
             {lastGradeSummary && (
               <div style={styles.gradeSummary}>
-                🎉 {lastGradeSummary}
+                {lastGradeSummary}
               </div>
             )}
 
@@ -863,7 +869,7 @@ export default function StudentDetailPage() {
 
       {/* Previous submissions / attempts */}
       <section style={styles.section}>
-        <h2 style={styles.sectionTitle}>📋 Previous Submissions</h2>
+        <h2 style={styles.sectionTitle}>Previous Submissions</h2>
 
         {submissions.length === 0 ? (
           <p style={styles.emptyText}>No submissions yet.</p>
@@ -888,7 +894,7 @@ export default function StudentDetailPage() {
                     <td style={styles.td}>{s.percentage ?? "-"}%</td>
                     <td style={styles.td}>{s.createdAt ? new Date(s.createdAt).toLocaleString() : "-"}</td>
                     <td style={styles.td}>
-                      <Link to={`/submissions/${sid}`} style={{ color: theme.colors.primary, fontWeight: 600 }}>Open review →</Link>
+                      <Link to={`/submissions/${sid}`} style={{ color: theme.colors.primary, fontWeight: 600 }}>Open review</Link>
                     </td>
                   </tr>
                 );
