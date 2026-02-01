@@ -2,21 +2,28 @@
 
 export const theme = {
     colors: {
-        // Your palette
-        bg: "#FFFDF5",
-        text: "#372D06",
-        surface: "#FFFEFA",     // card / surfaces
+        // Core palette from reference site
+        bg: "#FFFDF5",              // Background
+        text: "#372D06",            // Foreground / dark text
+        surface: "#FFFEFA",         // Card / surfaces
         card: "#FFFEFA",
 
-        primary: "#F5D528",     // main yellow
-        primaryLight: "#F5DE65",
-        secondary: "#FFF1D4",
+        primary: "#F5D528",         // Main yellow
+        primaryLight: "#F5DE65",    // Yellow Medium
+        secondary: "#FFF1D4",       // Light secondary
         muted: "#F9F3E6",
 
-        accent: "#D6E4FF",      // blue soft
+        // Blue tones for variety
+        accent: "#D6E4FF",          // Blue Soft
+        blueSoft: "#D6E4FF",
         lavender: "#D6D5FF",
 
-        highlight: "#F5C904",
+        // Yellow gradients
+        highlight: "#F5C904",       // Highlight
+        yellowLight: "#FFF5D6",
+        yellowMedium: "#F5DE65",
+        yellowVibrant: "#F5CE28",
+        yellowDeep: "#E8B80C",
 
         // Useful derived tokens
         textSecondary: "rgba(55,45,6,0.72)",
@@ -52,7 +59,6 @@ export const theme = {
     },
 };
 
-// Helper for inline styles (soft pill buttons)
 // Helper for inline styles (pill buttons)
 export const btnStyle = (type = "primary", extra = {}) => {
     const base = {
@@ -74,8 +80,12 @@ export const btnStyle = (type = "primary", extra = {}) => {
 
     const variants = {
         primary: {
-            background: "#42A5F5",                // Light blue
-            color: "#FFFFFF",
+            background: "#F5D528",                // Yellow (like the reference site)
+            color: "#372D06",                     // Black/dark text on yellow
+        },
+        blue: {
+            background: "#D6E4FF",                // Blue Soft
+            color: "#372D06",                     // Dark text
         },
         secondary: {
             background: theme.colors.secondary,   // #FFF1D4
