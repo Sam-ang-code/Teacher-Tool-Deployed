@@ -3,8 +3,164 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { api } from "../api";
 import { jsPDF } from "jspdf";
-import { btnStyle } from "../theme";
+import { theme, btnStyle } from "../theme";
 
+// Styles using theme colors
+const styles = {
+  container: {
+    maxWidth: 900,
+    margin: "0 auto",
+    padding: "24px 32px 64px",
+    fontFamily: theme.fonts.body,
+    background: theme.colors.bg,
+    minHeight: "100vh",
+  },
+  backLink: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 6,
+    color: theme.colors.textSecondary,
+    textDecoration: "none",
+    fontSize: 14,
+    fontWeight: 500,
+    marginBottom: 16,
+  },
+  title: {
+    fontSize: 28,
+    fontWeight: 700,
+    color: theme.colors.text,
+    fontFamily: theme.fonts.heading,
+    margin: "0 0 24px 0",
+  },
+  section: {
+    background: theme.colors.surface,
+    border: `1px solid ${theme.colors.border}`,
+    borderRadius: 14,
+    padding: 24,
+    marginBottom: 24,
+    boxShadow: "0 2px 8px rgba(55,45,6,0.04)",
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: 700,
+    color: theme.colors.text,
+    margin: "0 0 16px 0",
+  },
+  label: {
+    display: "block",
+    fontSize: 13,
+    fontWeight: 600,
+    color: theme.colors.textSecondary,
+    marginBottom: 8,
+  },
+  textarea: {
+    width: "100%",
+    padding: "12px 14px",
+    fontSize: 14,
+    lineHeight: 1.6,
+    border: `1px solid ${theme.colors.border}`,
+    borderRadius: 10,
+    background: theme.colors.surface,
+    color: theme.colors.text,
+    resize: "vertical",
+    minHeight: 80,
+    outline: "none",
+    fontFamily: theme.fonts.body,
+    boxSizing: "border-box",
+  },
+  input: {
+    padding: "10px 12px",
+    fontSize: 14,
+    border: `1px solid ${theme.colors.border}`,
+    borderRadius: 8,
+    background: theme.colors.surface,
+    color: theme.colors.text,
+    outline: "none",
+  },
+  select: {
+    padding: "12px 14px",
+    fontSize: 14,
+    border: `1px solid ${theme.colors.border}`,
+    borderRadius: 10,
+    background: theme.colors.surface,
+    color: theme.colors.text,
+    cursor: "pointer",
+    minWidth: 300,
+  },
+  noteItem: {
+    background: theme.colors.muted,
+    borderRadius: 10,
+    padding: 14,
+    marginBottom: 10,
+    borderLeft: `4px solid ${theme.colors.primary}`,
+  },
+  noteDate: {
+    fontSize: 12,
+    color: theme.colors.textSecondary,
+    marginTop: 6,
+  },
+  emptyText: {
+    fontSize: 14,
+    color: theme.colors.textSecondary,
+    fontStyle: "italic",
+  },
+  errorBox: {
+    padding: "12px 16px",
+    background: "#FFEBEE",
+    color: theme.colors.error,
+    borderRadius: 10,
+    fontSize: 14,
+    marginTop: 12,
+  },
+  reportCard: {
+    marginTop: 16,
+    background: theme.colors.yellowLight,
+    border: `1px solid ${theme.colors.border}`,
+    borderRadius: 12,
+    padding: 20,
+  },
+  questionCard: {
+    background: theme.colors.muted,
+    border: `1px solid ${theme.colors.border}`,
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 12,
+  },
+  questionLabel: {
+    fontWeight: 700,
+    color: theme.colors.text,
+    marginBottom: 8,
+  },
+  table: {
+    width: "100%",
+    borderCollapse: "collapse",
+    fontSize: 14,
+    background: theme.colors.surface,
+    borderRadius: 10,
+    overflow: "hidden",
+  },
+  th: {
+    background: theme.colors.muted,
+    border: `1px solid ${theme.colors.border}`,
+    padding: "10px 12px",
+    textAlign: "left",
+    fontWeight: 600,
+    color: theme.colors.text,
+  },
+  td: {
+    border: `1px solid ${theme.colors.border}`,
+    padding: "10px 12px",
+    color: theme.colors.text,
+  },
+  gradeSummary: {
+    background: theme.colors.blueSoft,
+    padding: "12px 16px",
+    borderRadius: 10,
+    marginTop: 16,
+    fontWeight: 600,
+    color: theme.colors.text,
+  },
+};
 
 /**
  * Student detail page:
@@ -390,69 +546,63 @@ export default function StudentDetailPage() {
     }
   }
 
-  if (!student) return <p>Loading student...</p>;
+  if (!student) return <p style={{ color: theme.colors.textSecondary, padding: 24 }}>Loading student...</p>;
 
   return (
-    <div style={{ maxWidth: "900px", margin: "0 auto", padding: "1rem" }}>
-      <Link to="/students">← Back to students</Link>
-      <h1 style={{ marginTop: 12 }}>Student: {student.name}</h1>
+    <div style={styles.container}>
+      <Link to="/students" style={styles.backLink}>← Back to students</Link>
+      <h1 style={styles.title}>📚 Student: {student.name}</h1>
 
       {/* Notes section */}
-      <section style={{ marginTop: "1rem", marginBottom: "1.5rem" }}>
-        <h2>Notes</h2>
+      <section style={styles.section}>
+        <h2 style={styles.sectionTitle}>📝 Notes</h2>
         <form onSubmit={handleAddNote}>
           <textarea
             rows={3}
-            style={{ width: "100%" }}
+            style={styles.textarea}
             placeholder="Add a note for this student..."
             value={newNote}
             onChange={(e) => setNewNote(e.target.value)}
           />
-          <button type="submit" style={{ marginTop: 8 }}>
-            Save note
+          <button type="submit" style={btnStyle("primary", { marginTop: 12 })}>
+            💾 Save note
           </button>
         </form>
 
         {notes.length > 0 ? (
-          <ul style={{ listStyle: "disc", paddingLeft: "1.5rem" }}>
+          <div style={{ marginTop: 16 }}>
             {notes.map((n) => (
-              <li key={n._id} style={{ marginBottom: "0.75rem" }}>
+              <div key={n._id} style={styles.noteItem}>
                 <div>{n.content}</div>
-                <div style={{ fontSize: "0.8em", color: "#555" }}>
+                <div style={styles.noteDate}>
                   {new Date(n.createdAt).toLocaleString()}
                 </div>
-              </li>
+              </div>
             ))}
-          </ul>
+          </div>
         ) : (
-          <p style={{ fontSize: "0.9rem" }}>No notes yet.</p>
+          <p style={styles.emptyText}>No notes yet.</p>
         )}
       </section>
 
       {/* Report section */}
-      <section style={{ marginBottom: "1.5rem" }}>
-        <h2>Create Report</h2>
-        <button onClick={generateReport} disabled={loadingReport}>
-          {loadingReport ? "Generating..." : "Generate report"}
+      <section style={styles.section}>
+        <h2 style={styles.sectionTitle}>📄 Create Report</h2>
+        <button onClick={generateReport} disabled={loadingReport} style={btnStyle("blue", { opacity: loadingReport ? 0.6 : 1 })}>
+          {loadingReport ? "Generating..." : "✨ Generate report"}
         </button>
 
-        {error && <p style={{ marginTop: "0.5rem", color: "red" }}>{error}</p>}
+        {error && <div style={styles.errorBox}>{error}</div>}
 
         {report && (
-          <div
-            style={{
-              marginTop: "1rem",
-              border: "1px solid #ccc",
-              padding: "0.75rem",
-            }}
-          >
+          <div style={styles.reportCard}>
             <div
               style={{
                 display: "flex",
                 justifyContent: "space-between",
-                borderBottom: "1px solid #ccc",
-                paddingBottom: "0.5rem",
-                marginBottom: "0.5rem",
+                borderBottom: `1px solid ${theme.colors.border}`,
+                paddingBottom: 12,
+                marginBottom: 12,
               }}
             >
               <div>
@@ -466,18 +616,18 @@ export default function StudentDetailPage() {
                     value={markPercent}
                     onChange={(e) => setMarkPercent(e.target.value)}
                     placeholder="e.g. 87"
-                    style={{ width: "60px" }}
+                    style={{ ...styles.input, width: 60 }}
                   />
                   %
                 </div>
-                <div style={{ marginTop: "0.25rem" }}>
+                <div style={{ marginTop: 4 }}>
                   <strong>Rank:</strong>{" "}
                   <input
                     type="text"
                     value={rankText}
                     onChange={(e) => setRankText(e.target.value)}
                     placeholder="e.g. 1/39"
-                    style={{ width: "80px" }}
+                    style={{ ...styles.input, width: 80 }}
                   />
                 </div>
               </div>
@@ -485,7 +635,7 @@ export default function StudentDetailPage() {
 
             <div>
               <strong>Comment:</strong>
-              <p style={{ whiteSpace: "pre-wrap", marginTop: "0.25rem" }}>
+              <p style={{ whiteSpace: "pre-wrap", marginTop: 8, lineHeight: 1.6 }}>
                 {report}
               </p>
             </div>
@@ -493,55 +643,53 @@ export default function StudentDetailPage() {
             <button
               type="button"
               onClick={downloadReportPdf}
-              style={{ marginTop: "0.5rem" }}
+              style={btnStyle("primary", { marginTop: 12 })}
             >
-              Download as PDF
+              📥 Download as PDF
             </button>
           </div>
         )}
       </section>
 
       {/* Whole assessment grading section (Option A UI) */}
-      <section style={{ marginBottom: "2rem" }}>
-        <h2>Grade whole assessment</h2>
+      <section style={styles.section}>
+        <h2 style={styles.sectionTitle}>📊 Grade Whole Assessment</h2>
 
-        <div style={{ marginBottom: "0.75rem" }}>
-          <label>
-            Assessment:{" "}
-            <select
-              value={assessmentId}
-              onChange={(e) => setAssessmentId(e.target.value)}
-              style={{ width: "360px" }}
-            >
-              <option value="">-- Select an assessment --</option>
-              {assessments.map((a) => (
-                <option key={a._id} value={a._id}>
-                  {a.title || "(Untitled assessment)"}
-                  {a.subject ? ` – ${a.subject}` : ""}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <div style={{ marginBottom: "0.75rem" }}>
-          <label style={{ display: "block", marginBottom: 6 }}>
-            Import student answers (PDF):
-          </label>
-
-          <input
-            type="file"
-            accept="application/pdf"
-            onChange={(e) => setAnswersFile(e.target.files?.[0] || null)}
-          />
-
-          <button
-            type="button"
-            onClick={handleImportAnswersPdf}
-            disabled={!assessmentId || !answersFile || importingAnswers}
-            style={btnStyle("primary", { marginLeft: 10, opacity: (!assessmentId || !answersFile || importingAnswers) ? 0.6 : 1 })}
+        <div style={{ marginBottom: 16 }}>
+          <label style={styles.label}>Assessment</label>
+          <select
+            value={assessmentId}
+            onChange={(e) => setAssessmentId(e.target.value)}
+            style={styles.select}
           >
-            {importingAnswers ? "Importing…" : "📥 Import answers"}
-          </button>
+            <option value="">-- Select an assessment --</option>
+            {assessments.map((a) => (
+              <option key={a._id} value={a._id}>
+                {a.title || "(Untitled assessment)"}
+                {a.subject ? ` – ${a.subject}` : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div style={{ marginBottom: 16 }}>
+          <label style={styles.label}>Import student answers (PDF)</label>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <input
+              type="file"
+              accept="application/pdf"
+              onChange={(e) => setAnswersFile(e.target.files?.[0] || null)}
+              style={{ fontSize: 14 }}
+            />
+            <button
+              type="button"
+              onClick={handleImportAnswersPdf}
+              disabled={!assessmentId || !answersFile || importingAnswers}
+              style={btnStyle("primary", { opacity: (!assessmentId || !answersFile || importingAnswers) ? 0.6 : 1 })}
+            >
+              {importingAnswers ? "Importing…" : "📥 Import answers"}
+            </button>
+          </div>
         </div>
 
 
@@ -550,34 +698,27 @@ export default function StudentDetailPage() {
             Select an assessment to enter answers by question.
           </p>
         ) : !selectedAssessment ? (
-          <p style={{ fontSize: "0.9rem" }}>Loading assessment…</p>
+          <p style={styles.emptyText}>Loading assessment…</p>
         ) : (
           <form onSubmit={handleGradeWholeAssessment}>
             {/* Required questions */}
             {requiredQuestions.length > 0 && (
-              <div style={{ marginBottom: "1.5rem" }}>
-                <h3>Required questions</h3>
+              <div style={{ marginBottom: 24 }}>
+                <h3 style={{ fontSize: 16, fontWeight: 700, color: theme.colors.text, marginBottom: 12 }}>Required questions</h3>
                 {requiredQuestions.map((q) => (
-                  <div
-                    key={q._id}
-                    style={{
-                      border: "1px solid #ddd",
-                      padding: "0.75rem",
-                      marginBottom: "0.75rem",
-                    }}
-                  >
-                    <div style={{ fontWeight: "bold" }}>
+                  <div key={q._id} style={styles.questionCard}>
+                    <div style={styles.questionLabel}>
                       {q.label || q.number || "Question"}
                       {q.maxPoints ? ` (${q.maxPoints} marks)` : ""}
                     </div>
 
-                    <div style={{ marginTop: 6, whiteSpace: "pre-wrap" }}>
+                    <div style={{ marginTop: 6, whiteSpace: "pre-wrap", color: theme.colors.textSecondary, fontSize: 14 }}>
                       {q.prompt}
                     </div>
 
                     <textarea
                       rows={4}
-                      style={{ width: "100%", marginTop: 8 }}
+                      style={{ ...styles.textarea, marginTop: 12 }}
                       placeholder="Student answer"
                       value={answersByQuestionId[String(q._id)] || ""}
                       onChange={(e) => setAnswer(q._id, e.target.value)}
@@ -589,8 +730,8 @@ export default function StudentDetailPage() {
 
             {/* Choice groups (optional sections) */}
             {choiceGroups.length > 0 && (
-              <div style={{ marginBottom: "1.5rem" }}>
-                <h3>Optional sections</h3>
+              <div style={{ marginBottom: 24 }}>
+                <h3 style={{ fontSize: 16, fontWeight: 700, color: theme.colors.text, marginBottom: 12 }}>Optional sections</h3>
 
                 {choiceGroups.map((group) => {
                   const key = group?.key;
@@ -600,29 +741,26 @@ export default function StudentDetailPage() {
                   const chosen = chosenOptions[key];
 
                   return (
-                    <div
-                      key={key}
-                      style={{
-                        border: "1px solid #ddd",
-                        padding: "0.75rem",
-                        marginBottom: "0.75rem",
-                      }}
-                    >
-                      <div style={{ fontWeight: "bold" }}>
+                    <div key={key} style={styles.questionCard}>
+                      <div style={styles.questionLabel}>
                         {group.title || "Choose one question"}
                         {typeof group.chooseCount === "number"
                           ? ` (Choose ${group.chooseCount})`
                           : " (Choose 1)"}
                       </div>
 
-                      <div style={{ marginTop: 8 }}>
+                      <div style={{ marginTop: 12 }}>
                         {options.map((q) => (
                           <label
                             key={q._id}
                             style={{
                               display: "block",
-                              marginBottom: 6,
+                              marginBottom: 10,
                               cursor: "pointer",
+                              padding: 10,
+                              borderRadius: 8,
+                              background: String(chosen) === String(q._id) ? theme.colors.yellowLight : "transparent",
+                              border: `1px solid ${String(chosen) === String(q._id) ? theme.colors.primary : theme.colors.border}`,
                             }}
                           >
                             <input
@@ -636,6 +774,7 @@ export default function StudentDetailPage() {
                                   [key]: String(q._id),
                                 }))
                               }
+                              style={{ accentColor: theme.colors.primary }}
                             />{" "}
                             <strong>{q.label || q.number || "Option"}</strong>{" "}
                             {q.maxPoints ? `(${q.maxPoints} marks)` : ""}
@@ -643,8 +782,9 @@ export default function StudentDetailPage() {
                               style={{
                                 marginLeft: 22,
                                 marginTop: 4,
-                                fontSize: "0.95rem",
+                                fontSize: 14,
                                 whiteSpace: "pre-wrap",
+                                color: theme.colors.textSecondary,
                               }}
                             >
                               {q.prompt}
@@ -655,21 +795,20 @@ export default function StudentDetailPage() {
 
                       {/* Answer box for chosen option */}
                       {chosen ? (
-                        <div style={{ marginTop: 10 }}>
+                        <div style={{ marginTop: 12 }}>
                           <textarea
                             rows={4}
-                            style={{ width: "100%" }}
+                            style={styles.textarea}
                             placeholder="Student answer for selected option"
                             value={answersByQuestionId[String(chosen)] || ""}
                             onChange={(e) => setAnswer(chosen, e.target.value)}
                           />
-                          <div style={{ fontSize: "0.85rem", color: "#666" }}>
-                            Leaving this blank means it will not be graded (once
-                            backend skipping is added).
+                          <div style={{ fontSize: 13, color: theme.colors.textSecondary, marginTop: 6 }}>
+                            Leaving this blank means it will not be graded.
                           </div>
                         </div>
                       ) : (
-                        <div style={{ marginTop: 10, color: "#666" }}>
+                        <div style={{ marginTop: 10, color: theme.colors.textSecondary, fontStyle: "italic" }}>
                           Select an option to enter an answer.
                         </div>
                       )}
@@ -684,76 +823,34 @@ export default function StudentDetailPage() {
             </button>
 
             {lastGradeSummary && (
-              <p style={{ fontStyle: "italic", marginTop: "0.5rem" }}>
-                {lastGradeSummary}
-              </p>
+              <div style={styles.gradeSummary}>
+                🎉 {lastGradeSummary}
+              </div>
             )}
 
             {lastGradeDetails.length > 0 && (
-              <div style={{ marginTop: 12 }}>
-                <h3>Question-by-question feedback</h3>
-                <table
-                  style={{
-                    width: "100%",
-                    borderCollapse: "collapse",
-                    fontSize: "0.9rem",
-                  }}
-                >
+              <div style={{ marginTop: 20 }}>
+                <h3 style={{ fontSize: 16, fontWeight: 700, color: theme.colors.text, marginBottom: 12 }}>Question-by-question feedback</h3>
+                <table style={styles.table}>
                   <thead>
                     <tr>
-                      <th style={{ border: "1px solid #ddd", padding: "4px" }}>
-                        #
-                      </th>
-                      <th style={{ border: "1px solid #ddd", padding: "4px" }}>
-                        Question
-                      </th>
-                      <th style={{ border: "1px solid #ddd", padding: "4px" }}>
-                        Student answer
-                      </th>
-                      <th style={{ border: "1px solid #ddd", padding: "4px" }}>
-                        Marks
-                      </th>
-                      <th style={{ border: "1px solid #ddd", padding: "4px" }}>
-                        AI grade
-                      </th>
-                      <th style={{ border: "1px solid #ddd", padding: "4px" }}>
-                        Feedback
-                      </th>
+                      <th style={styles.th}>#</th>
+                      <th style={styles.th}>Question</th>
+                      <th style={styles.th}>Student answer</th>
+                      <th style={styles.th}>Marks</th>
+                      <th style={styles.th}>AI grade</th>
+                      <th style={styles.th}>Feedback</th>
                     </tr>
                   </thead>
                   <tbody>
                     {lastGradeDetails.map((a, idx) => (
                       <tr key={idx}>
-                        <td style={{ border: "1px solid #ddd", padding: "4px" }}>
-                          {idx + 1}
-                        </td>
-                        <td style={{ border: "1px solid #ddd", padding: "4px" }}>
-                          {a.prompt}
-                        </td>
-                        <td
-                          style={{
-                            border: "1px solid #ddd",
-                            padding: "4px",
-                            whiteSpace: "pre-wrap",
-                          }}
-                        >
-                          {a.answer}
-                        </td>
-                        <td style={{ border: "1px solid #ddd", padding: "4px" }}>
-                          {a.awardedPoints}/{a.maxPoints}
-                        </td>
-                        <td style={{ border: "1px solid #ddd", padding: "4px" }}>
-                          {a.aiGrade ?? "-"}
-                        </td>
-                        <td
-                          style={{
-                            border: "1px solid #ddd",
-                            padding: "4px",
-                            whiteSpace: "pre-wrap",
-                          }}
-                        >
-                          {a.aiFeedback}
-                        </td>
+                        <td style={styles.td}>{idx + 1}</td>
+                        <td style={styles.td}>{a.prompt}</td>
+                        <td style={{ ...styles.td, whiteSpace: "pre-wrap" }}>{a.answer}</td>
+                        <td style={styles.td}>{a.awardedPoints}/{a.maxPoints}</td>
+                        <td style={styles.td}>{a.aiGrade ?? "-"}</td>
+                        <td style={{ ...styles.td, whiteSpace: "pre-wrap" }}>{a.aiFeedback}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -765,33 +862,19 @@ export default function StudentDetailPage() {
       </section>
 
       {/* Previous submissions / attempts */}
-      <section style={{ marginBottom: "2rem" }}>
-        <h2>Previous submissions</h2>
+      <section style={styles.section}>
+        <h2 style={styles.sectionTitle}>📋 Previous Submissions</h2>
 
         {submissions.length === 0 ? (
-          <p>No submissions yet.</p>
+          <p style={styles.emptyText}>No submissions yet.</p>
         ) : (
-          <table
-            style={{
-              width: "100%",
-              borderCollapse: "collapse",
-              fontSize: "0.9rem",
-            }}
-          >
+          <table style={styles.table}>
             <thead>
               <tr>
-                <th style={{ border: "1px solid #ddd", padding: "4px" }}>
-                  Attempt
-                </th>
-                <th style={{ border: "1px solid #ddd", padding: "4px" }}>
-                  Score
-                </th>
-                <th style={{ border: "1px solid #ddd", padding: "4px" }}>
-                  Date
-                </th>
-                <th style={{ border: "1px solid #ddd", padding: "4px" }}>
-                  Review
-                </th>
+                <th style={styles.th}>Attempt</th>
+                <th style={styles.th}>Score</th>
+                <th style={styles.th}>Date</th>
+                <th style={styles.th}>Review</th>
               </tr>
             </thead>
             <tbody>
@@ -801,17 +884,11 @@ export default function StudentDetailPage() {
 
                 return (
                   <tr key={sid}>
-                    <td style={{ border: "1px solid #ddd", padding: "4px" }}>
-                      #{idx + 1}
-                    </td>
-                    <td style={{ border: "1px solid #ddd", padding: "4px" }}>
-                      {s.percentage ?? "-"}%
-                    </td>
-                    <td style={{ border: "1px solid #ddd", padding: "4px" }}>
-                      {s.createdAt ? new Date(s.createdAt).toLocaleString() : "-"}
-                    </td>
-                    <td style={{ border: "1px solid #ddd", padding: "4px" }}>
-                      <Link to={`/submissions/${sid}`}>Open review</Link>
+                    <td style={styles.td}>#{idx + 1}</td>
+                    <td style={styles.td}>{s.percentage ?? "-"}%</td>
+                    <td style={styles.td}>{s.createdAt ? new Date(s.createdAt).toLocaleString() : "-"}</td>
+                    <td style={styles.td}>
+                      <Link to={`/submissions/${sid}`} style={{ color: theme.colors.primary, fontWeight: 600 }}>Open review →</Link>
                     </td>
                   </tr>
                 );

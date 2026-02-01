@@ -292,11 +292,47 @@ export default function AssessmentsPage() {
               <div style={{ ...styles.row2, marginTop: 16 }}>
                 <div>
                   <label style={{ fontSize: 12, fontWeight: 700, marginBottom: 4, display: 'block' }}>Paper PDF</label>
-                  <input type="file" accept="application/pdf" style={styles.input} onChange={(e) => setPaperFile(e.target.files?.[0] || null)} />
+                  <div style={{
+                    padding: 16,
+                    border: `1px solid ${theme.colors.border}`,
+                    borderRadius: 10,
+                    background: theme.colors.muted,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 12
+                  }}>
+                    <input
+                      type="file"
+                      accept="application/pdf"
+                      style={{ fontSize: 14 }}
+                      onChange={(e) => setPaperFile(e.target.files?.[0] || null)}
+                    />
+                    {paperFile && (
+                      <span style={{ fontSize: 12, color: theme.colors.success, fontWeight: 600 }}>✓ {paperFile.name}</span>
+                    )}
+                  </div>
                 </div>
                 <div>
                   <label style={{ fontSize: 12, fontWeight: 700, marginBottom: 4, display: 'block' }}>Marking guide PDF</label>
-                  <input type="file" accept="application/pdf" style={styles.input} onChange={(e) => setMarkingFile(e.target.files?.[0] || null)} />
+                  <div style={{
+                    padding: 16,
+                    border: `1px solid ${theme.colors.border}`,
+                    borderRadius: 10,
+                    background: theme.colors.muted,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 12
+                  }}>
+                    <input
+                      type="file"
+                      accept="application/pdf"
+                      style={{ fontSize: 14 }}
+                      onChange={(e) => setMarkingFile(e.target.files?.[0] || null)}
+                    />
+                    {markingFile && (
+                      <span style={{ fontSize: 12, color: theme.colors.success, fontWeight: 600 }}>✓ {markingFile.name}</span>
+                    )}
+                  </div>
                 </div>
               </div>
 
