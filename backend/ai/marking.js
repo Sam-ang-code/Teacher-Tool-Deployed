@@ -70,6 +70,11 @@ You MUST use the MARKING INFORMATION below.
 - Award points from 0 to MAX POINTS inclusive (integer).
 - Confidence is your certainty in the awarded points given the marking info (0..1).
 
+CRITICAL RULES FOR AWARDING POINTS:
+1. **Empty/Irrelevant Answers**: If the answer is blank, "idk", "I don't know", random characters, or completely unrelated to the question, you MUST award 0 points.
+2. **Strict Rubric Adherence**: Points are earned ONLY by meeting the criteria. Do not award points for "effort" or "writing something" if it doesn't answer the question.
+3. **Partial Credit**: Only award partial credit if the rubric allows it or part of the answer is demonstrably correct.
+
 QUESTION TYPE: ${questionType}
 MAX POINTS: ${maxPoints}
 
@@ -154,9 +159,22 @@ Rules for fields:
     ? Math.max(0, Math.min(1, confidenceRaw))
     : 0.5;
 
-  let grade = typeof parsed.grade === "string" ? parsed.grade.trim() : "C";
-  grade = grade.replace(/[^A-F]/g, "");
-  if (!["A", "B", "C", "D", "E", "F"].includes(grade)) grade = "C";
+  // Calculate grade deterministically based on percentage
+  // Scale derived from user preference (7/15 = 46% -> C)
+  // A: 80-100
+  // B: 65-79
+  // C: 45-64
+  // D: 30-44
+  // E: 0-29
+  function calculateGrade(pct) {
+    if (pct >= 80) return "A";
+    if (pct >= 65) return "B";
+    if (pct >= 45) return "C";
+    if (pct >= 30) return "D";
+    return "E";
+  }
+
+  const grade = calculateGrade(score);
 
 
   const feedback = typeof parsed.feedback === "string" ? parsed.feedback : "";
