@@ -667,22 +667,63 @@ export function validateFileSize(size) {
 }
 
 export async function extractStudentAnswers(pdfBuffer, assessment) {
-    // Keeping existing extraction logic (it works well)
-    // Just ensuring we use the updated pdfToImages with scale 1.0
     const images = await pdfToImages(pdfBuffer, 1.0);
     if (images.length === 0) throw new Error("No pages found.");
 
-    const numQuestions = assessment.questions.length;
-    const imageContent = images.slice(0, 10).map(img => ({
+    // Build question list with numbers/labels for the AI to match against
+    const questionList = assessment.questions.map((q, idx) => ({
+        number: q.number || q.label || String(idx + 1),
+        label: q.label || `Question ${q.number || idx + 1}`,
+        index: idx
+    }));
+
+    const questionNumbers = questionList.map(q => q.number).join(", ");
+
+    const imageContent = images.slice(0, 15).map(img => ({
         type: "image_url",
         image_url: { url: `data:image/png;base64,${img}`, detail: "high" }
     }));
 
+    const systemPrompt = `You are extracting student answers from an exam paper.
+
+QUESTIONS TO FIND (by number/label):
+${questionNumbers}
+
+ANSWER EXTRACTION RULES:
+- Papers may contain TYPED or HANDWRITTEN answers, or a mix of both
+- For HANDWRITTEN text:
+  • Read carefully, using context clues for unclear letters
+  • If a word is ambiguous, choose the most logical interpretation
+  • Preserve mathematical notation, symbols, and formulas as accurately as possible
+  • Never skip content because handwriting is messy - always attempt transcription
+  • For math: use standard notation like x^2, sqrt(x), fractions as a/b
+- For TYPED text:
+  • Extract exactly as written
+- For BOTH types:
+  • Preserve line breaks where they indicate separate points or steps
+  • Capture any diagrams/drawings as "[DIAGRAM: brief description]"
+  • Include crossed-out text as "[CROSSED OUT: text]" if still legible
+  • If the student left a question blank or unanswered, use empty string ""
+
+QUESTION MATCHING:
+- Match answers to questions by their NUMBER or LABEL on the student's paper
+- Question numbers may appear as: "1", "1a", "1(a)", "Q1", "Question 1", etc.
+- Subsections like (a), (b), (c) belong to their parent question: "25" + "(a)" = "25a"
+- If a student skips a question (no answer written), return empty string for that question
+- Only return answers for questions in the provided list
+
+OUTPUT: Return one answer object per question, matching by questionNumber.`;
+
     const response = await getClient().chat.completions.create({
         model: "gpt-4o",
         messages: [
-            { role: "system", content: `Extract exactly ${numQuestions} student answers in order. Empty string if blank.` },
-            { role: "user", content: [{ type: "text", text: `Extract ${numQuestions} answers.` }, ...imageContent] }
+            { role: "system", content: systemPrompt },
+            {
+                role: "user", content: [
+                    { type: "text", text: `Extract student answers for questions: ${questionNumbers}. Match each answer to its question number.` },
+                    ...imageContent
+                ]
+            }
         ],
         response_format: {
             type: "json_schema",
@@ -690,17 +731,48 @@ export async function extractStudentAnswers(pdfBuffer, assessment) {
                 name: "student_answers",
                 schema: {
                     type: "object",
-                    properties: { answers: { type: "array", items: { type: "string" } } },
+                    properties: {
+                        answers: {
+                            type: "array",
+                            items: {
+                                type: "object",
+                                properties: {
+                                    questionNumber: { type: "string" },
+                                    answerText: { type: "string" }
+                                },
+                                required: ["questionNumber", "answerText"]
+                            }
+                        }
+                    },
                     required: ["answers"]
                 }
             }
-        }
+        },
+        temperature: 0
     });
 
     const parsed = JSON.parse(response.choices[0].message.content);
+    const extractedAnswers = parsed.answers || [];
+
+    // Build answersByNumber map for flexible matching
+    const answersByNumber = {};
+    for (const ans of extractedAnswers) {
+        const key = normalizeNumber(ans.questionNumber);
+        answersByNumber[key] = ans.answerText || "";
+    }
+
+    // Also build positional array for backwards compatibility
+    const positionalAnswers = questionList.map(q => {
+        const key = normalizeNumber(q.number);
+        return answersByNumber[key] || "";
+    });
+
+    console.log(`[StudentAnswers] Extracted ${extractedAnswers.length} answers, matched to ${Object.keys(answersByNumber).length} questions`);
+
     return {
-        answers: parsed.answers || [],
+        answers: positionalAnswers,           // backwards compat: array by index
+        answersByNumber: answersByNumber,     // new: map by question number
         pageCount: images.length,
-        anyFilled: (parsed.answers || []).some(a => a)
+        anyFilled: positionalAnswers.some(a => a && a.trim())
     };
 }

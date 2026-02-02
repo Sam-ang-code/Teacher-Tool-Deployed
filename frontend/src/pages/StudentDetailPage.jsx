@@ -385,18 +385,39 @@ export default function StudentDetailPage() {
       );
 
       const importedAnswers = res.data?.answers;
-      if (!Array.isArray(importedAnswers)) {
-        alert("Import failed: backend did not return answers[]");
+      const answersByNumber = res.data?.answersByNumber || {};
+
+      if (!Array.isArray(importedAnswers) && Object.keys(answersByNumber).length === 0) {
+        alert("Import failed: backend did not return answers");
         return;
       }
 
-      // Fill answersByQuestionId using question _id mapping
+      // Helper: normalize question number for matching (e.g., "11(a)" -> "11a")
+      const normalizeNumber = (n) => String(n || "")
+        .trim()
+        .replace(/\s+/g, "")
+        .replace(/[()]/g, "")
+        .toLowerCase();
+
+      // Fill answersByQuestionId using question number matching (preferred) or fallback to index
       const nextAnswersMap = {};
       const nextChosen = { ...chosenOptions };
+      const hasNumberMapping = Object.keys(answersByNumber).length > 0;
 
       assessmentQuestions.forEach((q, idx) => {
         const qid = String(q._id);
-        const ans = (importedAnswers[idx] || "").trim();
+        let ans = "";
+
+        if (hasNumberMapping) {
+          // Smart matching by question number/label
+          const key = normalizeNumber(q.number);
+          const labelKey = normalizeNumber(q.label);
+          ans = (answersByNumber[key] || answersByNumber[labelKey] || "").trim();
+        } else {
+          // Fallback to positional matching
+          ans = (importedAnswers[idx] || "").trim();
+        }
+
         if (ans) nextAnswersMap[qid] = ans;
 
         // If an optional choice question has text, auto-select it
@@ -408,7 +429,8 @@ export default function StudentDetailPage() {
       setAnswersByQuestionId((prev) => ({ ...prev, ...nextAnswersMap }));
       setChosenOptions(nextChosen);
 
-      alert("Imported answers and filled the fields.");
+      const matchedCount = Object.keys(nextAnswersMap).length;
+      alert(`Imported ${matchedCount} answers and filled the fields.`);
     } catch (e) {
       console.error(e);
       alert("Failed to import answers PDF. Check backend logs.");

@@ -150,28 +150,8 @@ async function parseWithFinetunedModel(paperText, markingText) {
     const paper = paperText.slice(0, 80000);
     const marking = markingText.slice(0, 50000);
 
-    // Simplified prompt for fine-tuned model (it should already know the format)
-    const systemPrompt = `Parse this exam paper and marking guide into structured JSON.
-Extract ALL questions and subsections. Match with corresponding rubrics.
-
-Output format:
-{
-  "questions": [
-    {
-      "number": "1",
-      "label": "Question 1",
-      "type": "mcq|short|extended",
-      "prompt": "Question text...",
-      "maxPoints": 1,
-      "choices": ["A", "B", "C", "D"],
-      "correctChoiceIndex": 0,
-      "rubric": "Marking criteria...",
-      "sampleAnswer": "Sample answer..."
-    }
-  ]
-}
-
-Return ONLY valid JSON.`;
+    // Minimal prompt - the fine-tuned model already knows the format from training
+    const systemPrompt = `Extract questions and rubrics as JSON.`;
 
     const userPrompt = `=== EXAM PAPER ===
 ${paper}

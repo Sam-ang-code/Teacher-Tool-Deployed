@@ -80,6 +80,7 @@ router.post(
 
       return res.json({
         answers: result.answers,
+        answersByNumber: result.answersByNumber || {},
         pageCount: result.pageCount,
         anyFilled: result.anyFilled,
       });
