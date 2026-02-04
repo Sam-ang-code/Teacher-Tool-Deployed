@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import CalendarModal from "./CalendarModal.jsx";
+import GameOverlay from "./GameOverlay.jsx";
 import { useClassroom } from "../context/ClassroomContext";
 import { theme, btnStyle } from "../theme";
 
@@ -217,6 +218,7 @@ export default function Layout({ children, onLogout }) {
   const location = useLocation();
 
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [gameOpen, setGameOpen] = useState(false);
   const [events, setEvents] = useState(() => loadCalendarEvents());
   const [toasts, setToasts] = useState([]);
   const firedRef = useRef(new Set());
@@ -300,6 +302,8 @@ export default function Layout({ children, onLogout }) {
 
   return (
     <div style={styles.app}>
+      <GameOverlay open={gameOpen} onClose={() => setGameOpen(false)} />
+
       {toasts.length > 0 && (
         <div style={styles.toastWrap}>
           {toasts.map((t) => (
@@ -322,7 +326,13 @@ export default function Layout({ children, onLogout }) {
       {/* ✅ Top Nav (Compass-ish) */}
       <header style={styles.header}>
         <div style={styles.brand}>
-          <img src={logoImg} alt="Eddy" style={styles.logo} />
+          <button
+            onClick={() => setGameOpen(o => !o)}
+            style={{ background: "none", border: "none", padding: 0, cursor: "pointer", display: "flex", alignItems: "center" }}
+            title="Click to play Block Game while waiting!"
+          >
+            <img src={logoImg} alt="Eddy" style={styles.logo} />
+          </button>
         </div>
 
         <nav style={styles.nav} aria-label="Primary">

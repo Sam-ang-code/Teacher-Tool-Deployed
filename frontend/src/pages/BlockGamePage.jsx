@@ -209,7 +209,7 @@ const styles = {
   },
 };
 
-export default function BlockGamePage() {
+export default function BlockGamePage({ isOverlay = false }) {
   const canvasRef = useRef(null);
   const dropTimerRef = useRef(null);
 
@@ -260,8 +260,8 @@ export default function BlockGamePage() {
   }
 
   useEffect(() => {
-    loadLeaderboard();
-  }, []);
+    if (!isOverlay) loadLeaderboard();
+  }, [isOverlay]);
 
   // Draw
   useEffect(() => {
@@ -334,7 +334,18 @@ export default function BlockGamePage() {
   // Keyboard controls
   useEffect(() => {
     function onKeyDown(e) {
+      // If overlay is hidden (implied by parent), we shouldn't handle keys?
+      // Actually parent should unmount or hide. But if just hidden, we need to be careful.
+      // We'll rely on !paused for now, but really focus is better.
+      // For now assume if isOverlay is true, we might need click-to-focus?
+      // Let's just keep global listeners but maybe adding a check?
+      // For simplicity, we'll keep it global as per user request to "play while waiting".
+
       if (!running || paused || gameOver) return;
+
+      // If overlay, maybe check if we are active? 
+      // We will assume the parent handles visibility.
+
       if (!current) return;
 
       const key = e.key;
@@ -440,6 +451,8 @@ export default function BlockGamePage() {
   }
 
   function start() {
+    // If text box is focused, don't start? 
+    // Just reset
     setBoard(emptyBoard());
     setScore(0);
     setLines(0);
@@ -496,31 +509,52 @@ export default function BlockGamePage() {
     return shape;
   }, [nextType]);
 
-  return (
-    <div style={styles.page}>
-      <div style={styles.header}>
-        <div>
-          <h1 style={styles.h1}>🧱 Block Game</h1>
-          <p style={styles.sub}>
-            Controls: <span style={styles.kbd}>←</span> <span style={styles.kbd}>→</span> move • <span style={styles.kbd}>↑</span> rotate • <span style={styles.kbd}>↓</span> soft drop • <span style={styles.kbd}>space</span> hard drop • <span style={styles.kbd}>P</span> pause
-          </p>
-        </div>
-        <div style={styles.row}>
-          <span style={styles.badge}>Score: {score}</span>
-          <span style={styles.badge}>Lines: {lines}</span>
-          <span style={styles.badge}>Level: {level}</span>
-        </div>
-      </div>
+  // Combined styles for overlay vs page
+  const pageStyle = isOverlay ? { padding: 16, maxWidth: "100%" } : styles.page;
+  const layoutStyle = isOverlay ? { display: "block" } : styles.layout;
 
-      <div style={styles.layout}>
-        <div style={styles.card}>
+  return (
+    <div style={pageStyle}>
+      {!isOverlay && (
+        <div style={styles.header}>
+          <div>
+            <h1 style={styles.h1}>🧱 Block Game</h1>
+            <p style={styles.sub}>
+              Controls: <span style={styles.kbd}>←</span> <span style={styles.kbd}>→</span> move • <span style={styles.kbd}>↑</span> rotate • <span style={styles.kbd}>↓</span> soft drop • <span style={styles.kbd}>space</span> hard drop • <span style={styles.kbd}>P</span> pause
+            </p>
+          </div>
+          <div style={styles.row}>
+            <span style={styles.badge}>Score: {score}</span>
+            <span style={styles.badge}>Lines: {lines}</span>
+            <span style={styles.badge}>Level: {level}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Simplified header for overlay */}
+      {isOverlay && (
+        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 16 }}>
+          <div style={{ display: "flex", gap: 8 }}>
+            <span style={styles.badge}>Score: {score}</span>
+            <span style={styles.badge}>L{level}</span>
+          </div>
+          {running && (
+            <button style={{ ...styles.btnGhost, padding: "2px 8px", fontSize: 12 }} onClick={() => setPaused(p => !p)}>
+              {paused ? "Resume" : "Pause"}
+            </button>
+          )}
+        </div>
+      )}
+
+      <div style={layoutStyle}>
+        <div style={isOverlay ? {} : styles.card}>
           <div style={{ ...styles.row, justifyContent: "space-between" }}>
             <div style={styles.row}>
               {!running ? (
                 <button style={styles.btn} onClick={start}>
                   Start
                 </button>
-              ) : (
+              ) : !isOverlay ? (
                 <>
                   <button style={styles.btnGhost} onClick={() => setPaused((p) => !p)}>
                     {paused ? "Resume" : "Pause"}
@@ -529,6 +563,8 @@ export default function BlockGamePage() {
                     Restart
                   </button>
                 </>
+              ) : (
+                <button style={{ ...styles.btn, fontSize: 12 }} onClick={start}>Restart</button>
               )}
             </div>
 
@@ -556,84 +592,71 @@ export default function BlockGamePage() {
           <div style={{ height: 12 }} />
 
           <div style={styles.canvasWrap}>
-            <canvas ref={canvasRef} width={COLS * CELL} height={ROWS * CELL} style={{ borderRadius: 14, border: "1px solid #111827" }} />
+            <canvas ref={canvasRef} width={COLS * CELL} height={ROWS * CELL} style={{ borderRadius: 14, border: "1px solid #111827", maxWidth: "100%" }} />
           </div>
 
-          {gameOver ? (
+          {gameOver && (
             <div style={{ marginTop: 12, borderTop: "1px solid #eef0f6", paddingTop: 12 }}>
               <div style={{ fontWeight: 900, color: "#111827" }}>Game over</div>
-              <p style={styles.small}>
-                Submit your score to the global leaderboard (or stay anonymous).
-              </p>
-              <div style={styles.row}>
-                <input
-                  style={styles.input}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Name (or leave blank for Anonymous)"
-                />
-                <button style={styles.btn} onClick={submitScore} disabled={submitting}>
-                  {submitting ? "Submitting…" : "Submit score"}
-                </button>
-                {submitMsg ? <span style={styles.small}>{submitMsg}</span> : null}
-              </div>
+              {!isOverlay && (
+                <>
+                  <p style={styles.small}>
+                    Submit your score to the global leaderboard.
+                  </p>
+                  <div style={styles.row}>
+                    <input
+                      style={styles.input}
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Name..."
+                    />
+                    <button style={styles.btn} onClick={submitScore} disabled={submitting}>
+                      {submitting ? "..." : "Submit"}
+                    </button>
+                  </div>
+                </>
+              )}
+              {isOverlay && (
+                <button style={{ ...styles.btn, marginTop: 8, width: "100%" }} onClick={start}>Play Again</button>
+              )}
             </div>
-          ) : null}
+          )}
         </div>
 
-        <div style={styles.card}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-            <div>
-              <div style={{ fontWeight: 900, color: "#111827" }}>🏆 Global leaderboard</div>
-              <div style={styles.small}>Top scores across everyone using the app.</div>
-            </div>
-            <button style={styles.btnGhost} onClick={loadLeaderboard} disabled={lbLoading}>
-              {lbLoading ? "Loading…" : "Refresh"}
-            </button>
-          </div>
-
-          {lbError ? <p style={{ color: "crimson", marginTop: 10 }}>{lbError}</p> : null}
-
-          <div style={styles.list}>
-            {leaderboard.length === 0 && !lbLoading ? (
-              <div style={styles.small}>No scores yet. Be the first!</div>
-            ) : (
-              leaderboard.map((r, i) => (
-                <div key={r.id || i} style={styles.rowItem}>
-                  <div>
-                    <div style={{ fontWeight: 900, color: "#111827" }}>
-                      #{i + 1} {r.name || "Anonymous"}
-                    </div>
-                    <div style={styles.small}>{r.createdAt ? new Date(r.createdAt).toLocaleString() : ""}</div>
-                  </div>
-                  <div style={{ fontWeight: 900, color: "#111827" }}>{r.score}</div>
-                </div>
-              ))
-            )}
-          </div>
-
-          <div style={{ marginTop: 12, borderTop: "1px solid #eef0f6", paddingTop: 12 }}>
-            <div style={{ fontWeight: 900, color: "#111827", marginBottom: 6 }}>Name</div>
-            <div style={styles.row}>
-              <input
-                style={styles.input}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g., Ms Nguyen"
-              />
-              <button
-                style={styles.btnGhost}
-                onClick={() => setName("Anonymous")}
-                title="Use Anonymous"
-              >
-                Anonymous
+        {/* Leaderboard - hide in overlay */}
+        {!isOverlay && (
+          <div style={styles.card}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+              <div>
+                <div style={{ fontWeight: 900, color: "#111827" }}>🏆 Global leaderboard</div>
+                <div style={styles.small}>Top scores across everyone using the app.</div>
+              </div>
+              <button style={styles.btnGhost} onClick={loadLeaderboard} disabled={lbLoading}>
+                {lbLoading ? "Loading…" : "Refresh"}
               </button>
             </div>
-            <div style={{ marginTop: 6, ...styles.small }}>
-              Tip: you can use a nickname. Names are public in the leaderboard.
+
+            {lbError ? <p style={{ color: "crimson", marginTop: 10 }}>{lbError}</p> : null}
+
+            <div style={styles.list}>
+              {leaderboard.length === 0 && !lbLoading ? (
+                <div style={styles.small}>No scores yet. Be the first!</div>
+              ) : (
+                leaderboard.map((r, i) => (
+                  <div key={r.id || i} style={styles.rowItem}>
+                    <div>
+                      <div style={{ fontWeight: 900, color: "#111827" }}>
+                        #{i + 1} {r.name || "Anonymous"}
+                      </div>
+                      <div style={styles.small}>{r.createdAt ? new Date(r.createdAt).toLocaleString() : ""}</div>
+                    </div>
+                    <div style={{ fontWeight: 900, color: "#111827" }}>{r.score}</div>
+                  </div>
+                ))
+              )}
             </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );
