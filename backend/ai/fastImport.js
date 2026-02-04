@@ -199,7 +199,8 @@ async function parseWithGpt5(paperText, markingText) {
 YOUR TASK:
 1. Extract ALL questions AND subsections from the exam paper
 2. Match EACH question/subsection with its corresponding rubric from the marking guide
-3. Output as JSON
+3. IF MARKING GUIDE IS MISSING OR INCOMPLETE: Generate a suitable rubric and sample answer based on the question prompt, and set "aiGenerated": true.
+4. Output as JSON
 
 CRITICAL - SUBSECTION HANDLING:
 - EACH SUBSECTION MUST BE A SEPARATE QUESTION ENTRY
@@ -224,6 +225,10 @@ MARKING GUIDE MATCHING:
 - Match each question/subsection with its rubric by number
 - Extract marking criteria and sample answer
 - For MCQ: extract correct answer letter and convert to index (A=0, B=1, C=2, D=3)
+- If Rubric is MISSING: Generate it!
+    - For MCQ: Solve it to find the correct index.
+    - For Short/Extended: Create a bullet-point marking criteria and a sample answer.
+    - Set "aiGenerated": true for these questions.
 
 OUTPUT FORMAT:
 {
@@ -237,7 +242,8 @@ OUTPUT FORMAT:
       "choices": ["Option A text", "Option B text", "Option C text", "Option D text"],
       "correctChoiceIndex": 2,
       "rubric": "C",
-      "sampleAnswer": "C"
+      "sampleAnswer": "C",
+      "aiGenerated": false
     },
     {
       "number": "11a",
@@ -248,18 +254,8 @@ OUTPUT FORMAT:
       "choices": [],
       "correctChoiceIndex": null,
       "rubric": "1 mark for method, 1 mark for answer",
-      "sampleAnswer": "42"
-    },
-    {
-      "number": "11b",
-      "label": "Question 11(b)",
-      "type": "short", 
-      "prompt": "Hence find...",
-      "maxPoints": 3,
-      "choices": [],
-      "correctChoiceIndex": null,
-      "rubric": "...",
-      "sampleAnswer": "..."
+      "sampleAnswer": "42",
+      "aiGenerated": true
     }
   ]
 }
@@ -269,8 +265,6 @@ IMPORTANT - VERIFICATION:
 - Extract EVERY subsection: if Q11 has (a), (b), (c) → that's 3 separate entries
 - BEFORE returning, count your questions - you should have approximately 50 entries
 - If you have fewer than 45 entries, you are missing subsections - go back and recount
-- Common mistakes: merging (a)(b)(c) into one entry, or stopping before Q31
-- If rubric not found, set rubric to "" but still include the question
 - Return ONLY valid JSON`;
 
     const userPrompt = `Parse this exam paper and marking guide. Extract ALL questions and match with rubrics.
@@ -279,7 +273,7 @@ IMPORTANT - VERIFICATION:
 ${paper}
 
 === MARKING GUIDE ===
-${marking || "(No marking guide provided)"}
+${marking || "(No marking guide provided - GENERATE RUBRICS AND ANSWERS)"}
 
 Return ONLY the JSON object with questions array.`;
 
@@ -327,12 +321,21 @@ function normalizeQuestion(q, source = "gpt5-text") {
     const rubric = String(q.rubric || "").trim();
     const sampleAnswer = String(q.sampleAnswer || "").trim();
 
+    // Default scoring logic if maxPoints is missing or 0
+    let maxPoints = Number(q.maxPoints);
+    if (!maxPoints || maxPoints <= 0) {
+        if (type === "mcq") maxPoints = 1;
+        else if (type === "short") maxPoints = 3;
+        else if (type === "extended") maxPoints = 3;
+        else maxPoints = 1; // Fallback
+    }
+
     return {
         number,
         label: String(q.label || `Question ${number}`).trim(),
         type,
         prompt: String(q.prompt || "").trim(),
-        maxPoints: Number(q.maxPoints) || 1,
+        maxPoints,
         choices: Array.isArray(q.choices) ? q.choices : [],
         correctChoiceIndex: typeof q.correctChoiceIndex === "number" ? q.correctChoiceIndex : null,
         rubric,
@@ -342,7 +345,8 @@ function normalizeQuestion(q, source = "gpt5-text") {
             alsoAccept: []
         },
         structureSource: source,
-        confidence: 0.95
+        confidence: 0.95,
+        aiGenerated: !!q.aiGenerated // Preserve or default to false
     };
 }
 

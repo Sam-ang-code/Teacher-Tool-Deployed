@@ -322,7 +322,7 @@ export default function ImportAssessmentPage() {
             </div>
 
             <div style={{ marginBottom: 24 }}>
-              <label style={styles.label}>Marking guidelines PDF (optional)</label>
+              <label style={styles.label}>Marking guidelines PDF (optional - AI will generate if missing)</label>
               <input
                 type="file"
                 accept="application/pdf"
