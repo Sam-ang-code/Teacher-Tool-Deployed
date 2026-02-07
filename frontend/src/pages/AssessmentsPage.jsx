@@ -217,13 +217,13 @@ export default function AssessmentsPage() {
 
   async function uploadPdf() {
     resetCreateState();
-    if (!paperFile || !markingFile || !title.trim() || !subject.trim()) {
-      setStatus("Please provide paper PDF, marking guide PDF, title, and subject.");
+    if (!paperFile || !title.trim() || !subject.trim()) {
+      setStatus("Please provide paper PDF, title, and subject.");
       return;
     }
 
     setLoading(true);
-    setStatus("Uploading PDFs (paper + marking guide)...");
+    setStatus("Uploading PDFs and asking AI to build assessment...");
     try {
       const res = await api.importAssessmentFromPdf({
         paperFile,
@@ -308,7 +308,7 @@ export default function AssessmentsPage() {
                   </div>
                 </div>
                 <div>
-                  <label style={{ fontSize: 12, fontWeight: 700, marginBottom: 4, display: 'block' }}>Marking guide PDF</label>
+                  <label style={{ fontSize: 12, fontWeight: 700, marginBottom: 4, display: 'block' }}>Marking guide PDF (Optional)</label>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                     <label style={btnStyle("primary", { cursor: 'pointer', display: 'inline-block' })}>
                       Choose File

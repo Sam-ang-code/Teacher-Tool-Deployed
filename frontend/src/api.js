@@ -167,6 +167,15 @@ export const api = {
     );
   },
 
+  // BATCH FINALIZE GRADING (parallel grading)
+  batchFinalizeGrading(assessmentId, submissions) {
+    return axios.post(
+      `${BASE}/marking/assessment/${assessmentId}/batch-finalize`,
+      { submissions },
+      { headers: authHeaders() }
+    );
+  },
+
   // REPORTS
   generateReport(studentId) {
     return axios.post(`${BASE}/reports`, { studentId }, { headers: authHeaders() });

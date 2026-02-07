@@ -16,6 +16,31 @@ import multer from "multer";
 const router = express.Router();
 router.use(requireAuth);
 
+// Concurrency limit for batch processing (balance speed vs memory/rate limits)
+const BATCH_CONCURRENCY = 2;
+
+/**
+ * Helper: Run tasks with concurrency limit
+ */
+async function runWithConcurrency(items, taskFn, limit) {
+  const results = [];
+  const executing = new Set();
+
+  for (const item of items) {
+    const p = Promise.resolve().then(() => taskFn(item));
+    results.push(p);
+
+    executing.add(p);
+    p.finally(() => executing.delete(p));
+
+    if (executing.size >= limit) {
+      await Promise.race(executing);
+    }
+  }
+
+  return Promise.all(results);
+}
+
 // Cloud Run-safe upload dir (only /tmp is writable)
 const uploadDir = "/tmp/uploads";
 if (!fsSync.existsSync(uploadDir)) {
@@ -234,20 +259,155 @@ router.post("/assessment/:assessmentId/student/:studentId", async (req, res) => 
 
     const percentage = totalMax > 0 ? Math.round((totalScore / totalMax) * 100) : 0;
 
-    const submission = await Submission.create({
-      teacherId: req.teacherId,
-      student: studentId,
-      assessment: assessmentId,
-      answers: gradedAnswers,
-      totalScore,
-      totalMax,
-      percentage,
-    });
+    // Use upsert to handle re-grading: update existing submission or create new one
+    const submission = await Submission.findOneAndUpdate(
+      { teacherId: req.teacherId, student: studentId, assessment: assessmentId },
+      {
+        answers: gradedAnswers,
+        totalScore,
+        totalMax,
+        percentage,
+        updatedAt: new Date(),
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
 
     return res.json(submission);
   } catch (err) {
     console.error("Error in assessment marking route:", err);
     return res.status(500).json({ error: "Failed to grade assessment" });
+  }
+});
+
+// Concurrency limit for batch grading (independent of identification)
+const GRADE_CONCURRENCY = 4;
+
+/**
+ * Helper: Grade a single student's answers (reusable logic)
+ */
+async function gradeStudentAnswers(teacherId, assessmentId, studentId, answers, assessment) {
+  let totalScore = 0;
+  let totalMax = 0;
+  const gradedAnswers = [];
+
+  for (let i = 0; i < assessment.questions.length; i++) {
+    const q = assessment.questions[i];
+    const answerText = answers[i] || "";
+    const maxPoints = q.maxPoints ?? 1;
+
+    const criteriaText = q.markingGuide?.criteriaText || "";
+    const sampleAnswer = q.markingGuide?.sampleAnswer || "";
+    const alsoAccept = q.markingGuide?.alsoAccept || [];
+    const rubricText = q.rubric || "";
+
+    const result = await gradeAnswer({
+      question: q.prompt,
+      answer: answerText,
+      maxPoints,
+      questionType: q.type || "short",
+      criteriaText,
+      sampleAnswer,
+      alsoAccept,
+      rubricText,
+    });
+
+    const awardedPoints = result.awardedPoints;
+    totalScore += awardedPoints;
+    totalMax += maxPoints;
+
+    gradedAnswers.push({
+      questionIndex: i,
+      prompt: q.prompt,
+      rubric: q.rubric,
+      maxPoints,
+      type: q.type,
+      answer: answerText,
+      aiScore: result.score,
+      aiGrade: result.grade,
+      aiFeedback: result.feedback,
+      awardedPoints,
+      aiConfidence: result.confidence,
+      rubricSnapshot: { criteriaText, sampleAnswer, alsoAccept, legacyRubric: rubricText },
+    });
+  }
+
+  const percentage = totalMax > 0 ? Math.round((totalScore / totalMax) * 100) : 0;
+
+  const submission = await Submission.findOneAndUpdate(
+    { teacherId, student: studentId, assessment: assessmentId },
+    { answers: gradedAnswers, totalScore, totalMax, percentage, updatedAt: new Date() },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
+  );
+
+  return submission;
+}
+
+/**
+ * Batch finalize and grade multiple students in parallel
+ * POST /marking/assessment/:assessmentId/batch-finalize
+ * body: { submissions: [{ studentId, answers: [...] }, ...] }
+ */
+router.post("/assessment/:assessmentId/batch-finalize", async (req, res) => {
+  try {
+    const { assessmentId } = req.params;
+    const { submissions } = req.body;
+
+    if (!Array.isArray(submissions) || submissions.length === 0) {
+      return res.status(400).json({ error: "submissions array is required" });
+    }
+
+    const assessment = await Assessment.findOne({
+      _id: assessmentId,
+      teacherId: req.teacherId,
+    });
+
+    if (!assessment) {
+      return res.status(404).json({ error: "Assessment not found" });
+    }
+
+    // Grade all students with controlled concurrency (4 at a time)
+    const results = await runWithConcurrency(
+      submissions,
+      async (sub) => {
+        try {
+          if (!sub.studentId || !Array.isArray(sub.answers)) {
+            return { studentId: sub.studentId, status: "error", error: "Invalid submission data" };
+          }
+
+          const submission = await gradeStudentAnswers(
+            req.teacherId,
+            assessmentId,
+            sub.studentId,
+            sub.answers,
+            assessment
+          );
+
+          return {
+            studentId: sub.studentId,
+            status: "success",
+            submissionId: submission._id,
+            totalScore: submission.totalScore,
+            totalMax: submission.totalMax,
+            percentage: submission.percentage,
+          };
+        } catch (err) {
+          console.error(`Error grading student ${sub.studentId}:`, err);
+          return { studentId: sub.studentId, status: "error", error: err.message };
+        }
+      },
+      GRADE_CONCURRENCY
+    );
+
+    const successCount = results.filter(r => r.status === "success").length;
+    const errorCount = results.filter(r => r.status === "error").length;
+
+    return res.json({
+      results,
+      summary: { total: results.length, success: successCount, errors: errorCount }
+    });
+  } catch (err) {
+    console.error("Error in batch-finalize route:", err);
+    return res.status(500).json({ error: "Batch grading failed" });
   }
 });
 
@@ -283,31 +443,35 @@ router.post(
         classroomId: assessment.classroomId,
       });
 
-      const results = [];
+      // Process files with controlled concurrency (2 at a time)
+      const results = await runWithConcurrency(
+        files,
+        async (file) => {
+          try {
+            const buf = await fs.readFile(file.path);
+            const extraction = await identifyAndExtract(buf, assessment, students, file.mimetype);
 
-      for (const file of files) {
-        try {
-          const buf = await fs.readFile(file.path);
-          // For now assuming image/jpeg, but could detect from file.mimetype
-          const extraction = await identifyAndExtract(buf, assessment, students, file.mimetype);
+            // Cleanup
+            await fs.unlink(file.path).catch(() => { });
 
-          results.push({
-            filename: file.originalname,
-            extraction,
-            status: "success",
-          });
-
-          // Cleanup
-          await fs.unlink(file.path).catch(() => { });
-        } catch (fileErr) {
-          console.error(`Error processing file ${file.originalname}:`, fileErr);
-          results.push({
-            filename: file.originalname,
-            error: fileErr.message,
-            status: "error",
-          });
-        }
-      }
+            return {
+              filename: file.originalname,
+              extraction,
+              status: "success",
+            };
+          } catch (fileErr) {
+            console.error(`Error processing file ${file.originalname}:`, fileErr);
+            // Cleanup on error too
+            await fs.unlink(file.path).catch(() => { });
+            return {
+              filename: file.originalname,
+              error: fileErr.message,
+              status: "error",
+            };
+          }
+        },
+        BATCH_CONCURRENCY
+      );
 
       return res.json({ results });
     } catch (err) {

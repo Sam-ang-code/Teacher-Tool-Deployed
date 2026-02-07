@@ -70,25 +70,34 @@ export default function BatchMarkingPage() {
 
     const handleFinalize = async () => {
         setProcessing(true);
-        setStatus("Saving submissions...");
+        setStatus("Grading submissions in parallel...");
         try {
-            let count = 0;
-            for (const res of results) {
-                if (res.status === "success" && res.selectedStudentId) {
+            // Build submissions array with extracted answers
+            const submissions = results
+                .filter(res => res.status === "success" && res.selectedStudentId)
+                .map(res => {
                     const answers = assessment.questions.map((q, idx) => {
-                        const ext = res.extraction.answers.find(a => a.questionIndex === idx + 1);
+                        const ext = res.extraction.answers.find(a => a.questionIndex === idx);
                         return ext ? ext.extractedText : "";
                     });
+                    return { studentId: res.selectedStudentId, answers };
+                });
 
-                    await api.gradeAssessment(assessmentId, res.selectedStudentId, answers);
-                    count++;
-                }
+            if (submissions.length === 0) {
+                setStatus("No valid submissions to grade.");
+                setProcessing(false);
+                return;
             }
-            setStatus(`Successfully saved ${count} submissions!`);
+
+            // Call batch-finalize endpoint (grades 4 students in parallel on server)
+            const response = await api.batchFinalizeGrading(assessmentId, submissions);
+            const { summary } = response.data;
+
+            setStatus(`Successfully graded ${summary.success} submissions!${summary.errors > 0 ? ` (${summary.errors} errors)` : ""}`);
             setTimeout(() => navigate(`/assessments/${assessmentId}`), 2000);
         } catch (e) {
             console.error(e);
-            setStatus("Failed to save some submissions.");
+            setStatus("Failed to grade submissions. Check console for details.");
         } finally {
             setProcessing(false);
         }
