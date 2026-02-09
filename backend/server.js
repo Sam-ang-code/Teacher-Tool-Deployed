@@ -38,6 +38,9 @@ console.log("✅ blockGameRoutes imported");
 import classroomRoutes from "./routes/classrooms.js";
 console.log("✅ classroomRoutes imported");
 
+import analyticsRoutes from "./routes/analytics.js";
+console.log("✅ analyticsRoutes imported");
+
 console.log("✅ All routes imported successfully");
 
 dotenv.config();
@@ -70,6 +73,7 @@ app.use("/api/assessments", assessmentRoutes);
 app.use("/api/submissions", submissionsRouter);
 app.use("/api/blockgame", blockGameRoutes);
 app.use("/api/classrooms", classroomRoutes);
+app.use("/api/analytics", analyticsRoutes);
 console.log("✅ Routes registered");
 
 // Serve frontend (React build)

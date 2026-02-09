@@ -198,6 +198,15 @@ export const api = {
       )
     ).data,
 
+  // ANALYTICS
+  getDashboardAnalytics: async (classroomId) =>
+    (
+      await axios.get(`${BASE}/analytics/dashboard`, {
+        headers: authHeaders(),
+        params: classroomId ? { classroomId } : {},
+      })
+    ).data,
+
   // BLOCK GAME LEADERBOARD
   getBlockGameLeaderboard: async (limit = 20) =>
     (
