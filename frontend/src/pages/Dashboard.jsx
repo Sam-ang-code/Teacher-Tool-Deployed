@@ -202,12 +202,41 @@ export default function Dashboard() {
   const [error, setError] = useState("");
   const [expandedAssessment, setExpandedAssessment] = useState(null);
 
+  // Term state
+  const [terms, setTerms] = useState([]);
+  const [selectedTermId, setSelectedTermId] = useState(""); // "" = All terms
+
+  // Fetch terms when classroom changes
+  useEffect(() => {
+    async function fetchTerms() {
+      if (!selectedClassroom?._id) {
+        setTerms([]);
+        return;
+      }
+      try {
+        const data = await api.getTerms(selectedClassroom._id);
+        setTerms(data || []);
+        // Auto-select active term if available
+        const activeTerm = data?.find((t) => t.isActive);
+        if (activeTerm) setSelectedTermId(activeTerm._id);
+      } catch (err) {
+        console.error("Failed to fetch terms:", err);
+        setTerms([]);
+      }
+    }
+    fetchTerms();
+  }, [selectedClassroom]);
+
+  // Fetch analytics when classroom or term changes
   useEffect(() => {
     async function fetchAnalytics() {
       setLoading(true);
       setError("");
       try {
-        const data = await api.getDashboardAnalytics(selectedClassroom?._id);
+        const data = await api.getDashboardAnalytics(
+          selectedClassroom?._id,
+          selectedTermId || undefined
+        );
         setAnalytics(data);
       } catch (err) {
         console.error("Failed to fetch analytics:", err);
@@ -218,7 +247,7 @@ export default function Dashboard() {
     }
 
     fetchAnalytics();
-  }, [selectedClassroom]);
+  }, [selectedClassroom, selectedTermId]);
 
   const stats = analytics?.stats || {};
   const studentScores = analytics?.studentScores || [];
@@ -232,12 +261,46 @@ export default function Dashboard() {
     <div style={styles.grid}>
       {/* Header */}
       <section style={{ ...styles.card, gridColumn: "1 / -1" }}>
-        <h1 style={styles.h1}>
-          Dashboard {selectedClassroom ? `— ${selectedClassroom.name}` : ""}
-        </h1>
-        <p style={styles.sub}>
-          Overview of student performance and assessment insights.
-        </p>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 16 }}>
+          <div>
+            <h1 style={styles.h1}>
+              Dashboard {selectedClassroom ? `— ${selectedClassroom.name}` : ""}
+            </h1>
+            <p style={styles.sub}>
+              Overview of student performance and assessment insights.
+            </p>
+          </div>
+
+          {/* Term Selector */}
+          {terms.length > 0 && (
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <label style={{ fontSize: 13, fontWeight: 600, color: theme.colors.textSecondary }}>
+                View:
+              </label>
+              <select
+                value={selectedTermId}
+                onChange={(e) => setSelectedTermId(e.target.value)}
+                style={{
+                  padding: "8px 12px",
+                  fontSize: 14,
+                  border: `1px solid ${theme.colors.border}`,
+                  borderRadius: 8,
+                  background: theme.colors.surface,
+                  color: theme.colors.text,
+                  cursor: "pointer",
+                  minWidth: 140,
+                }}
+              >
+                <option value="">All Terms</option>
+                {terms.map((t) => (
+                  <option key={t._id} value={t._id}>
+                    {t.name} {t.isActive ? "(Current)" : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
 
         {/* Quick Stats */}
         {!loading && !error && (

@@ -11,11 +11,11 @@ router.use(requireAuth);
 /**
  * GET /analytics/dashboard
  * Returns aggregated analytics for the dashboard
- * Query params: classroomId (optional)
+ * Query params: classroomId (optional), termId (optional)
  */
 router.get("/dashboard", async (req, res) => {
     try {
-        const { classroomId } = req.query;
+        const { classroomId, termId } = req.query;
         const teacherId = req.teacherId;
 
         // Build query filter
@@ -26,11 +26,22 @@ router.get("/dashboard", async (req, res) => {
         const students = await Student.find(studentFilter).lean();
         const studentIds = students.map((s) => s._id);
 
-        // Get all submissions for these students
-        const submissions = await Submission.find({
+        // Build submission filter - filter by termId if provided
+        const submissionFilter = {
             teacherId,
             student: { $in: studentIds },
-        })
+        };
+
+        // If termId specified, filter submissions by assessments in that term
+        let assessmentIdsInTerm = null;
+        if (termId) {
+            const termAssessments = await Assessment.find({ teacherId, termId }).select("_id").lean();
+            assessmentIdsInTerm = termAssessments.map((a) => a._id);
+            submissionFilter.assessment = { $in: assessmentIdsInTerm };
+        }
+
+        // Get all submissions for these students
+        const submissions = await Submission.find(submissionFilter)
             .populate("student", "name studentId")
             .populate("assessment", "title questions")
             .lean();
@@ -38,6 +49,7 @@ router.get("/dashboard", async (req, res) => {
         // Get assessments count
         const assessmentFilter = { teacherId };
         if (classroomId) assessmentFilter.classroomId = classroomId;
+        if (termId) assessmentFilter.termId = termId;
         const assessmentsCount = await Assessment.countDocuments(assessmentFilter);
 
         // Calculate student performance (average percentage per student)

@@ -140,6 +140,9 @@ export default function AssessmentsPage() {
 
   const { selectedClassroom } = useClassroom();
 
+  // Folder filter
+  const [folderFilter, setFolderFilter] = useState("");
+
   async function refreshList() {
     setLoadingList(true);
     setErr("");
@@ -158,10 +161,23 @@ export default function AssessmentsPage() {
     if (selectedClassroom) refreshList();
   }, [selectedClassroom]);
 
-  const listSorted = useMemo(() => {
-    const arr = Array.isArray(assessments) ? [...assessments] : [];
-    return arr.sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0));
+  // Extract unique folders for filter dropdown
+  const folders = useMemo(() => {
+    const set = new Set();
+    (assessments || []).forEach((a) => {
+      if (a.folder && a.folder.trim()) set.add(a.folder.trim());
+    });
+    return Array.from(set).sort();
   }, [assessments]);
+
+  const listSorted = useMemo(() => {
+    let arr = Array.isArray(assessments) ? [...assessments] : [];
+    // Filter by folder
+    if (folderFilter) {
+      arr = arr.filter((a) => a.folder === folderFilter);
+    }
+    return arr.sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0));
+  }, [assessments, folderFilter]);
 
   function resetCreateState() {
     setStatus("");
@@ -254,7 +270,27 @@ export default function AssessmentsPage() {
           </p>
         </div>
 
-        <div style={{ display: "flex", gap: 10 }}>
+        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          {folders.length > 0 && (
+            <select
+              value={folderFilter}
+              onChange={(e) => setFolderFilter(e.target.value)}
+              style={{
+                padding: "8px 12px",
+                fontSize: 13,
+                border: `1px solid ${theme.colors.border}`,
+                borderRadius: 6,
+                background: theme.colors.surface,
+                color: theme.colors.text,
+                cursor: "pointer",
+              }}
+            >
+              <option value="">All Folders</option>
+              {folders.map((f) => (
+                <option key={f} value={f}>{f}</option>
+              ))}
+            </select>
+          )}
           <button style={btnStyle("ghost")} onClick={() => setShowCreate((s) => !s)}>
             {showCreate ? "Cancel" : "+ Create Assessment"}
           </button>

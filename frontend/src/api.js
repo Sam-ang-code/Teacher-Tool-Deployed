@@ -199,12 +199,44 @@ export const api = {
     ).data,
 
   // ANALYTICS
-  getDashboardAnalytics: async (classroomId) =>
+  getDashboardAnalytics: async (classroomId, termId) =>
     (
       await axios.get(`${BASE}/analytics/dashboard`, {
         headers: authHeaders(),
-        params: classroomId ? { classroomId } : {},
+        params: {
+          ...(classroomId && { classroomId }),
+          ...(termId && { termId }),
+        },
       })
+    ).data,
+
+  // TERMS
+  getTerms: async (classroomId) =>
+    (
+      await axios.get(`${BASE}/terms`, {
+        headers: authHeaders(),
+        params: { classroomId },
+      })
+    ).data,
+
+  createTerm: async (data) =>
+    (
+      await axios.post(`${BASE}/terms`, data, { headers: authHeaders() })
+    ).data,
+
+  updateTerm: async (id, data) =>
+    (
+      await axios.patch(`${BASE}/terms/${id}`, data, { headers: authHeaders() })
+    ).data,
+
+  deleteTerm: async (id) =>
+    (
+      await axios.delete(`${BASE}/terms/${id}`, { headers: authHeaders() })
+    ).data,
+
+  setupDefaultTerms: async (classroomId) =>
+    (
+      await axios.post(`${BASE}/terms/setup-defaults`, { classroomId }, { headers: authHeaders() })
     ).data,
 
   // BLOCK GAME LEADERBOARD

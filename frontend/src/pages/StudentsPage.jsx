@@ -79,6 +79,7 @@ export default function StudentsPage() {
   const [year, setYear] = useState("");
   const [studentId, setStudentId] = useState("");
   const [nesaNumber, setNesaNumber] = useState("");
+  const [isEALD, setIsEALD] = useState(false);
 
   const [error, setError] = useState("");
 
@@ -106,6 +107,7 @@ export default function StudentsPage() {
         yearLevel: year.trim(),
         studentId: studentId.trim(),
         nesaNumber: nesaNumber.trim() || undefined,
+        isEALD,
       });
 
       setStudents(prev => [...prev, res.data]);
@@ -113,6 +115,7 @@ export default function StudentsPage() {
       setYear("");
       setStudentId("");
       setNesaNumber("");
+      setIsEALD(false);
     } catch (err) {
       setError(err.response?.data?.error || "Failed to add student");
     }
@@ -165,6 +168,18 @@ export default function StudentsPage() {
           />
         </div>
 
+        <div style={{ ...styles.inputGroup, justifyContent: "center" }}>
+          <label style={{ ...styles.label, display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+            <input
+              type="checkbox"
+              checked={isEALD}
+              onChange={e => setIsEALD(e.target.checked)}
+              style={{ width: 16, height: 16, cursor: "pointer" }}
+            />
+            EALD Support
+          </label>
+        </div>
+
         <button type="submit" style={btnStyle("primary")}>
           Add Student
         </button>
@@ -176,7 +191,22 @@ export default function StudentsPage() {
         {students.map(s => (
           <Link to={`/students/${s._id}`} key={s._id} style={styles.card}>
             <div>
-              <div style={styles.cardName}>{s.name}</div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={styles.cardName}>{s.name}</span>
+                {s.isEALD && (
+                  <span style={{
+                    fontSize: 10,
+                    fontWeight: 700,
+                    background: theme.colors.blueSoft,
+                    color: theme.colors.primary,
+                    padding: "2px 6px",
+                    borderRadius: 4,
+                    textTransform: "uppercase",
+                  }}>
+                    EALD
+                  </span>
+                )}
+              </div>
               <div style={styles.cardMeta}>ID: {s.studentId} {s.yearLevel && `• Year ${s.yearLevel}`}</div>
             </div>
             <div style={styles.arrow}>→</div>

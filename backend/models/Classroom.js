@@ -17,6 +17,13 @@ const classroomsSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
+    // Term organization settings
+    termStructure: {
+      type: String,
+      enum: ["terms", "semesters", "custom"],
+      default: "terms",
+    },
+    termsPerYear: { type: Number, default: 4 }, // 4 for terms, 2 for semesters
   },
   { timestamps: true }
 );

@@ -26,6 +26,19 @@ const studentSchema = new mongoose.Schema(
 
     // Optional NSW NESA number (usually assigned from Year 9)
     nesaNumber: { type: String, trim: true },
+
+    // EALD/ESL Support
+    isEALD: { type: Boolean, default: false },
+    supportLevel: {
+      type: String,
+      enum: ["none", "mild", "moderate", "significant"],
+      default: "none",
+    },
+    accommodations: {
+      type: [String],
+      default: [],
+    }, // e.g. ["glossary", "extra-time", "simplified-language"]
+
     tags: { type: [String], default: [] }, // e.g. ["needs-support", "improving"]
   },
   { timestamps: true }

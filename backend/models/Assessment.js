@@ -66,9 +66,25 @@ const AssessmentSchema = new mongoose.Schema(
       ref: "Classroom",
       index: true,
     },
+    termId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Term",
+      index: true,
+    },
     title: { type: String, required: true },
     subject: { type: String },
     date: { type: Date },
+
+    // Folder/category for organization
+    folder: { type: String, trim: true, default: "" },
+
+    // Glossary for EALD students (key terms with definitions)
+    glossary: [
+      {
+        term: { type: String, trim: true },
+        definition: { type: String, trim: true },
+      },
+    ],
 
     // NEW: rules for "choose one" etc
     choiceGroups: { type: [ChoiceGroupSchema], default: [] },
