@@ -417,6 +417,34 @@ export default function AssessmentsPage() {
     }
   }
 
+  // Move folder
+  async function moveFolder(folderId, targetPath, folderName) {
+    try {
+      // Validate: targetPath cannot be the folder itself or a subfolder
+      // currentPath of folder is... matched by name?
+      // We need to know the full path of the folder we are moving.
+      // The 'folderName' passed here is just the name. 
+      // If we are in root, folder path is name. If in A, path is A/name.
+      const fullSourcePath = currentPath ? `${currentPath}/${folderName}` : folderName;
+
+      if (targetPath === fullSourcePath || targetPath.startsWith(fullSourcePath + "/")) {
+        alert("Cannot move a folder into itself or its own subfolder.");
+        return;
+      }
+
+      // Calculate new full path
+      // If targetPath is "", new path is folderName.
+      // If targetPath is "A", new path is "A/folderName".
+      const newPath = targetPath ? `${targetPath}/${folderName}` : folderName;
+
+      await api.updateFolder(folderId, { path: newPath });
+      await refreshList();
+    } catch (err) {
+      console.error("Failed to move folder:", err);
+      alert("Failed to move folder. Check console.");
+    }
+  }
+
   // Delete / Restore functions
   function confirmAction(message, action) {
     setShowConfirm({ message, onConfirm: action });
@@ -656,6 +684,32 @@ export default function AssessmentsPage() {
         >
           🏠 Home
         </button>
+
+        {!isTrashMode && (
+          <button
+            onClick={() => {
+              setIsTrashMode(true);
+              setCurrentPath("");
+              setAssessments([]);
+              setDbFolders([]);
+            }}
+            style={{
+              background: "transparent",
+              border: `1px solid ${theme.colors.border}`,
+              color: theme.colors.textSecondary,
+              padding: "6px 12px",
+              borderRadius: 6,
+              cursor: "pointer",
+              fontWeight: 600,
+              fontSize: 13,
+              display: "flex",
+              alignItems: "center",
+              gap: 6
+            }}
+          >
+            🗑️ Trash
+          </button>
+        )}
 
         {isTrashMode ? (
           <>
@@ -910,45 +964,7 @@ export default function AssessmentsPage() {
           )}
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12 }}>
-            {/* Trash Folder Card (Only at root and not in trash mode) */}
-            {!isTrashMode && currentPath === "" && (
-              <div
-                onClick={() => {
-                  setIsTrashMode(true);
-                  setCurrentPath(""); // Trash is at root virtual path
-                  setAssessments([]); // Clear normal view
-                  setDbFolders([]);
-                }}
-                style={{
-                  padding: 16,
-                  border: `1px solid ${theme.colors.border}`,
-                  borderRadius: 12,
-                  background: theme.colors.surface,
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 12,
-                  transition: "all 0.2s",
-                  boxShadow: theme.shadows.card,
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.transform = "translateY(-2px)";
-                  e.currentTarget.style.boxShadow = "0 4px 12px rgba(0,0,0,0.1)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.transform = "translateY(0)";
-                  e.currentTarget.style.boxShadow = theme.shadows.card;
-                }}
-              >
-                <span style={{ fontSize: 28 }}>🗑️</span>
-                <div>
-                  <div style={{ fontWeight: 600, color: theme.colors.text }}>Trash</div>
-                  <div style={{ fontSize: 12, color: theme.colors.textSecondary }}>Deleted items</div>
-                </div>
-              </div>
-            )}
-
-            {/* Render Folders (Normal or Trash) */}
+            {/* Render Folders (Normal or Trash) - Trash Card removed as it is now in breadcrumb */}
             {(isTrashMode ? trashFolders : subfolders).map((f) => {
               const name = isTrashMode ? f.name : f; // Trash has objects, normal has strings
               const id = isTrashMode ? f._id : dbFolders.find(dbf => dbf.path === (currentPath ? `${currentPath}/${f}` : f))?._id;
@@ -984,10 +1000,10 @@ export default function AssessmentsPage() {
                     }
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                    <span style={{ fontSize: 28 }}>{isTrashMode ? "📁" : "📁"}</span>
-                    <div>
-                      <div style={{ fontWeight: 600, color: theme.colors.text }}>{name}</div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12, overflow: "hidden", flex: 1 }}>
+                    <span style={{ fontSize: 28, flexShrink: 0 }}>{isTrashMode ? "📁" : "📁"}</span>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, color: theme.colors.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={name}>{name}</div>
                       <div style={{ fontSize: 12, color: theme.colors.textSecondary }}>
                         {isTrashMode ? getDaysUsed(f.deletedAt) : "Folder"}
                       </div>
@@ -995,7 +1011,7 @@ export default function AssessmentsPage() {
                   </div>
 
                   {/* Actions */}
-                  <div onClick={(e) => e.stopPropagation()}>
+                  <div onClick={(e) => e.stopPropagation()} style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
                     {isTrashMode ? (
                       <button
                         title="Restore"
@@ -1005,24 +1021,48 @@ export default function AssessmentsPage() {
                         ♻️
                       </button>
                     ) : (
-                      id && ( // Only show delete if mapped to a DB folder (should be always now)
-                        <button
-                          title="Delete"
-                          onClick={() => handleDeleteFolder(id, name)}
-                          style={{
-                            border: "none",
-                            background: "transparent",
-                            color: theme.colors.error, // Red X
-                            cursor: "pointer",
-                            fontSize: 16,
-                            padding: 4,
-                            opacity: 0.6,
-                          }}
-                          onMouseEnter={e => e.currentTarget.style.opacity = 1}
-                          onMouseLeave={e => e.currentTarget.style.opacity = 0.6}
-                        >
-                          ✕
-                        </button>
+                      id && ( // Only show actions if mapped to a DB folder
+                        <>
+                          <button
+                            title="Move Folder"
+                            onClick={() => {
+                              setMovingAssessment({ _id: id, type: "folder", name: name });
+                              setMoveTargetPath(currentPath || "");
+                              setShowMoveDialog(true);
+                            }}
+                            style={{
+                              border: `1px solid ${theme.colors.border}`,
+                              background: "white",
+                              color: theme.colors.textSecondary,
+                              cursor: "pointer",
+                              fontSize: 10,
+                              padding: "4px 8px",
+                              borderRadius: 4,
+                              fontWeight: 600
+                            }}
+                          >
+                            Move
+                          </button>
+                          <button
+                            title="Delete"
+                            onClick={() => handleDeleteFolder(id, name)}
+                            style={{
+                              border: "none",
+                              background: theme.colors.error,
+                              color: "white", // White X
+                              cursor: "pointer",
+                              fontSize: 12,
+                              width: 24,
+                              height: 24,
+                              borderRadius: 4, // Squarish
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                            }}
+                          >
+                            ✕
+                          </button>
+                        </>
                       )
                     )}
                   </div>
@@ -1125,15 +1165,18 @@ export default function AssessmentsPage() {
                                 onClick={() => handleDeleteAssessment(a._id, a.title)}
                                 style={{
                                   border: "none",
-                                  background: "transparent",
-                                  color: theme.colors.error,
+                                  background: theme.colors.error,
+                                  color: "white",
                                   cursor: "pointer",
-                                  fontSize: 16,
-                                  padding: "0 4px",
-                                  opacity: 0.6
+                                  fontSize: 12,
+                                  width: 24,
+                                  height: 24,
+                                  borderRadius: 4,
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  marginLeft: 4
                                 }}
-                                onMouseEnter={e => e.currentTarget.style.opacity = 1}
-                                onMouseLeave={e => e.currentTarget.style.opacity = 0.6}
                               >
                                 ✕
                               </button>
@@ -1193,7 +1236,7 @@ export default function AssessmentsPage() {
             boxShadow: "0 8px 32px rgba(0,0,0,0.2)",
           }}>
             <h3 style={{ margin: 0, marginBottom: 16, color: theme.colors.text }}>
-              {movingAssessment ? `Move "${movingAssessment.title}"` : `Move ${selectedIds.size} Assessments`}
+              {movingAssessment ? (movingAssessment.type === "folder" ? `Move Folder "${movingAssessment.name}"` : `Move "${movingAssessment.title}"`) : `Move ${selectedIds.size} Assessments`}
             </h3>
 
             <div style={{ marginBottom: 16 }}>
@@ -1211,7 +1254,7 @@ export default function AssessmentsPage() {
                 }}
               >
                 {allFolderPaths.map((path) => (
-                  <option key={path} value={path}>
+                  <option key={path} value={path} disabled={movingAssessment?.type === "folder" && (path === (currentPath ? `${currentPath}/${movingAssessment.name}` : movingAssessment.name) || path.startsWith((currentPath ? `${currentPath}/${movingAssessment.name}` : movingAssessment.name) + "/"))}>
                     {path === "" ? "🏠 Home (root)" : `📁 ${path}`}
                   </option>
                 ))}
@@ -1232,7 +1275,11 @@ export default function AssessmentsPage() {
                 style={btnStyle("primary")}
                 onClick={async () => {
                   if (movingAssessment) {
-                    await moveAssessment(movingAssessment._id, moveTargetPath);
+                    if (movingAssessment.type === "folder") {
+                      await moveFolder(movingAssessment._id, moveTargetPath, movingAssessment.name);
+                    } else {
+                      await moveAssessment(movingAssessment._id, moveTargetPath);
+                    }
                   } else {
                     await bulkMove(moveTargetPath);
                   }

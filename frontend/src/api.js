@@ -109,6 +109,11 @@ export const api = {
 
   // ASSESSMENT PDF IMPORT
 
+  deleteAssessment: async (id) =>
+    (
+      await axios.delete(`${BASE}/assessments/${id}`, { headers: authHeaders() })
+    ).data,
+
   importAssessmentFromPdf({ paperFile, markingFile, title, subject, classroomId, importModel, folder, termId }) {
     const formData = new FormData();
     if (!paperFile) throw new Error("paperFile is required");
@@ -253,6 +258,11 @@ export const api = {
   createFolder: async (data) =>
     (
       await axios.post(`${BASE}/folders`, data, { headers: authHeaders() })
+    ).data,
+
+  updateFolder: async (id, data) =>
+    (
+      await axios.patch(`${BASE}/folders/${id}`, data, { headers: authHeaders() })
     ).data,
 
   deleteFolder: async (id) =>

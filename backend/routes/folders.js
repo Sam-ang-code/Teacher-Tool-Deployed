@@ -86,6 +86,78 @@ router.post("/", async (req, res) => {
 });
 
 /**
+ * PATCH /folders/:id
+ * Rename or Move folder
+ */
+router.patch("/:id", async (req, res) => {
+    try {
+        const { path, name } = req.body;
+        const folder = await Folder.findOne({ _id: req.params.id, teacherId: req.teacherId });
+
+        if (!folder) return res.status(404).json({ error: "Folder not found" });
+
+        const oldPath = folder.path;
+        const oldName = folder.name;
+
+        // If path or name changed
+        if (path && path !== oldPath) {
+            // Check collision
+            const existing = await Folder.findOne({
+                teacherId: req.teacherId,
+                classroomId: folder.classroomId,
+                path,
+            });
+            if (existing) return res.status(409).json({ error: "Folder already exists at destination" });
+
+            // Update folder
+            folder.path = path;
+            folder.name = name || folder.name; // usually name updates with path
+            await folder.save();
+
+            // CASCADE UPDATE SUBFOLDERS
+            // Regex to match anything starting with oldPath/
+            const subfolders = await Folder.find({
+                teacherId: req.teacherId,
+                classroomId: folder.classroomId,
+                path: { $regex: `^${oldPath}/` }
+            });
+
+            for (const sub of subfolders) {
+                // Replace prefix
+                const newSubPath = sub.path.replace(new RegExp(`^${oldPath}`), path);
+                sub.path = newSubPath;
+                await sub.save();
+            }
+
+            // CASCADE UPDATE ASSESSMENTS
+            const assessments = await Assessment.find({
+                teacherId: req.teacherId,
+                classroomId: folder.classroomId,
+                folderPath: { $regex: `^${oldPath}(/|$)` } // match oldPath or oldPath/child
+            });
+
+            for (const ass of assessments) {
+                if (ass.folderPath === oldPath) {
+                    ass.folderPath = path;
+                } else if (ass.folderPath.startsWith(oldPath + "/")) {
+                    ass.folderPath = ass.folderPath.replace(new RegExp(`^${oldPath}`), path);
+                }
+                await ass.save();
+            }
+        } else if (name && name !== oldName) {
+            // Only name change (shouldn't really happen without path change in our logic, but just in case)
+            folder.name = name;
+            await folder.save();
+        }
+
+        res.json(folder);
+    } catch (err) {
+        console.error("Error updating folder:", err);
+        res.status(500).json({ error: "Failed to update folder" });
+    }
+});
+
+/**
  * DELETE /folders/:id
  * Soft delete a folder AND its contents (assessments + subfolders)
  */
