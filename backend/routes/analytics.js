@@ -69,11 +69,28 @@ router.get("/dashboard", async (req, res) => {
         // Sort by average percentage descending
         studentScores.sort((a, b) => b.avgPercentage - a.avgPercentage);
 
-        // Calculate question-level stats (which questions have lowest success rate)
-        const questionStats = {};
+        // Calculate question-level stats GROUPED BY ASSESSMENT
+        const assessmentStats = {};
         for (const sub of submissions) {
+            const assessmentId = sub.assessment?._id?.toString();
+            if (!assessmentId) continue;
+
+            if (!assessmentStats[assessmentId]) {
+                assessmentStats[assessmentId] = {
+                    assessmentId,
+                    title: sub.assessment?.title || "Unknown Assessment",
+                    submissions: 0,
+                    totalPercentage: 0,
+                    questions: {},
+                };
+            }
+
+            assessmentStats[assessmentId].submissions++;
+            assessmentStats[assessmentId].totalPercentage += sub.percentage || 0;
+
+            // Track per-question stats within this assessment
             for (const ans of sub.answers || []) {
-                const key = `${sub.assessment?._id}_q${ans.questionIndex}`;
+                const qKey = `q${ans.questionIndex}`;
                 const prompt = ans.prompt || `Question ${ans.questionIndex + 1}`;
                 const max = ans.maxPoints || 1;
                 const awarded =
@@ -82,31 +99,46 @@ router.get("/dashboard", async (req, res) => {
                         : ans.awardedPoints || 0;
                 const successRate = max > 0 ? awarded / max : 0;
 
-                if (!questionStats[key]) {
-                    questionStats[key] = {
-                        assessmentTitle: sub.assessment?.title || "Unknown",
+                if (!assessmentStats[assessmentId].questions[qKey]) {
+                    assessmentStats[assessmentId].questions[qKey] = {
                         questionIndex: ans.questionIndex,
-                        prompt: prompt.slice(0, 80),
-                        totalAttempts: 0,
+                        prompt: prompt.slice(0, 100),
+                        maxPoints: max,
+                        attempts: 0,
                         totalSuccessRate: 0,
                     };
                 }
-                questionStats[key].totalAttempts++;
-                questionStats[key].totalSuccessRate += successRate;
+                assessmentStats[assessmentId].questions[qKey].attempts++;
+                assessmentStats[assessmentId].questions[qKey].totalSuccessRate += successRate;
             }
         }
 
-        // Calculate average success rate per question
-        const questionBreakdown = Object.values(questionStats)
-            .map((q) => ({
-                ...q,
-                avgSuccessRate:
-                    q.totalAttempts > 0
-                        ? Math.round((q.totalSuccessRate / q.totalAttempts) * 100)
-                        : 0,
-            }))
-            .sort((a, b) => a.avgSuccessRate - b.avgSuccessRate)
-            .slice(0, 10); // Top 10 hardest questions
+        // Build assessment breakdown with nested questions
+        const assessmentBreakdown = Object.values(assessmentStats).map((a) => {
+            const avgPercentage =
+                a.submissions > 0
+                    ? Math.round(a.totalPercentage / a.submissions)
+                    : 0;
+
+            // Calculate per-question averages and sort by success rate (hardest first)
+            const questions = Object.values(a.questions)
+                .map((q) => ({
+                    ...q,
+                    avgSuccessRate:
+                        q.attempts > 0
+                            ? Math.round((q.totalSuccessRate / q.attempts) * 100)
+                            : 0,
+                }))
+                .sort((x, y) => x.avgSuccessRate - y.avgSuccessRate);
+
+            return {
+                assessmentId: a.assessmentId,
+                title: a.title,
+                submissions: a.submissions,
+                avgPercentage,
+                questions,
+            };
+        }).sort((a, b) => a.avgPercentage - b.avgPercentage); // Hardest assessments first
 
         // Overall stats
         const totalSubmissions = submissions.length;
@@ -120,7 +152,7 @@ router.get("/dashboard", async (req, res) => {
 
         res.json({
             studentScores: studentScores.slice(0, 20), // Top 20 students
-            questionBreakdown,
+            assessmentBreakdown: assessmentBreakdown.slice(0, 10), // Top 10 assessments
             stats: {
                 totalStudents: students.length,
                 totalSubmissions,

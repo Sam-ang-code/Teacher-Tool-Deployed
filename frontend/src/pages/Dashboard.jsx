@@ -1,6 +1,6 @@
 // frontend/src/pages/Dashboard.jsx
 import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useClassroom } from "../context/ClassroomContext";
 import api from "../api.js";
 import { theme, btnStyle } from "../theme";
@@ -112,6 +112,80 @@ const styles = {
     textAlign: "center",
     padding: "24px 0",
   },
+  // Assessment card styles
+  assessmentCard: {
+    background: theme.colors.muted,
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 10,
+    cursor: "pointer",
+    transition: "all 0.2s ease",
+    border: `1px solid transparent`,
+  },
+  assessmentCardExpanded: {
+    border: `1px solid ${theme.colors.primary}`,
+    background: theme.colors.surface,
+  },
+  assessmentHeader: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  assessmentTitle: {
+    fontSize: 14,
+    fontWeight: 600,
+    color: theme.colors.text,
+    margin: 0,
+    flex: 1,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  assessmentMeta: {
+    fontSize: 12,
+    color: theme.colors.textSecondary,
+    marginLeft: 8,
+  },
+  assessmentScore: {
+    fontSize: 14,
+    fontWeight: 700,
+    marginLeft: 12,
+  },
+  expandIcon: {
+    marginLeft: 8,
+    fontSize: 12,
+    color: theme.colors.textSecondary,
+  },
+  questionsContainer: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTop: `1px solid ${theme.colors.border}`,
+  },
+  questionRow: {
+    display: "flex",
+    alignItems: "center",
+    gap: 10,
+    padding: "6px 0",
+    fontSize: 13,
+  },
+  questionLabel: {
+    minWidth: 60,
+    color: theme.colors.text,
+    fontWeight: 500,
+  },
+  questionPrompt: {
+    flex: 1,
+    color: theme.colors.textSecondary,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontSize: 12,
+  },
+  questionScore: {
+    fontWeight: 600,
+    minWidth: 40,
+    textAlign: "right",
+  },
 };
 
 // Get color based on percentage
@@ -126,6 +200,7 @@ export default function Dashboard() {
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [expandedAssessment, setExpandedAssessment] = useState(null);
 
   useEffect(() => {
     async function fetchAnalytics() {
@@ -147,7 +222,11 @@ export default function Dashboard() {
 
   const stats = analytics?.stats || {};
   const studentScores = analytics?.studentScores || [];
-  const questionBreakdown = analytics?.questionBreakdown || [];
+  const assessmentBreakdown = analytics?.assessmentBreakdown || [];
+
+  const toggleAssessment = (assessmentId) => {
+    setExpandedAssessment(expandedAssessment === assessmentId ? null : assessmentId);
+  };
 
   return (
     <div style={styles.grid}>
@@ -210,8 +289,23 @@ export default function Dashboard() {
         {!loading && !error && studentScores.length > 0 && (
           <div style={styles.barContainer}>
             {studentScores.slice(0, 8).map((s, i) => (
-              <div key={s.studentId || i} style={styles.barRow}>
-                <span style={styles.barLabel} title={s.name}>
+              <Link
+                key={s.studentId || i}
+                to={`/students/${s.studentId}`}
+                style={{
+                  ...styles.barRow,
+                  textDecoration: "none",
+                  cursor: "pointer",
+                  padding: "6px 8px",
+                  marginLeft: -8,
+                  marginRight: -8,
+                  borderRadius: 8,
+                  transition: "background 0.15s ease",
+                }}
+                onMouseEnter={(e) => e.currentTarget.style.background = theme.colors.muted}
+                onMouseLeave={(e) => e.currentTarget.style.background = "transparent"}
+              >
+                <span style={{ ...styles.barLabel, color: theme.colors.primary, fontWeight: 600 }} title={s.name}>
                   {s.name}
                 </span>
                 <div style={styles.barTrack}>
@@ -224,50 +318,93 @@ export default function Dashboard() {
                   />
                 </div>
                 <span style={styles.barValue}>{s.avgPercentage}%</span>
-              </div>
+              </Link>
             ))}
           </div>
         )}
       </section>
 
-      {/* Question Success Rate */}
+      {/* Assessment Breakdown - Clickable cards */}
       <section style={{ ...styles.card, gridColumn: "7 / -1" }}>
-        <h3 style={styles.sectionTitle}>Challenging Questions</h3>
+        <h3 style={styles.sectionTitle}>Assessment Insights</h3>
+        <p style={{ ...styles.sub, marginTop: 0, marginBottom: 16, fontSize: 12 }}>
+          Click an assessment to see question breakdown
+        </p>
 
         {loading && <p style={styles.loading}>Loading...</p>}
         {error && <p style={styles.emptyState}>{error}</p>}
 
-        {!loading && !error && questionBreakdown.length === 0 && (
+        {!loading && !error && assessmentBreakdown.length === 0 && (
           <p style={styles.emptyState}>
-            No question data available yet.
+            No assessment data available yet.
           </p>
         )}
 
-        {!loading && !error && questionBreakdown.length > 0 && (
-          <div style={styles.barContainer}>
-            {questionBreakdown.slice(0, 6).map((q, i) => (
-              <div key={i} style={styles.barRow}>
-                <span style={styles.barLabel} title={q.prompt}>
-                  Q{q.questionIndex + 1}
-                </span>
-                <div style={styles.barTrack}>
-                  <div
-                    style={{
-                      ...styles.barFill,
-                      width: `${q.avgSuccessRate}%`,
-                      background: getBarColor(q.avgSuccessRate),
-                    }}
-                  />
+        {!loading && !error && assessmentBreakdown.length > 0 && (
+          <div>
+            {assessmentBreakdown.slice(0, 5).map((a) => {
+              const isExpanded = expandedAssessment === a.assessmentId;
+              return (
+                <div
+                  key={a.assessmentId}
+                  style={{
+                    ...styles.assessmentCard,
+                    ...(isExpanded ? styles.assessmentCardExpanded : {}),
+                  }}
+                  onClick={() => toggleAssessment(a.assessmentId)}
+                >
+                  <div style={styles.assessmentHeader}>
+                    <p style={styles.assessmentTitle} title={a.title}>
+                      {a.title}
+                    </p>
+                    <span style={styles.assessmentMeta}>
+                      {a.submissions} submissions
+                    </span>
+                    <span
+                      style={{
+                        ...styles.assessmentScore,
+                        color: getBarColor(a.avgPercentage),
+                      }}
+                    >
+                      {a.avgPercentage}%
+                    </span>
+                    <span style={styles.expandIcon}>
+                      {isExpanded ? "▲" : "▼"}
+                    </span>
+                  </div>
+
+                  {isExpanded && a.questions && a.questions.length > 0 && (
+                    <div style={styles.questionsContainer}>
+                      {a.questions.slice(0, 8).map((q, i) => (
+                        <div key={i} style={styles.questionRow}>
+                          <span style={styles.questionLabel}>
+                            Q{q.questionIndex + 1}
+                          </span>
+                          <span style={styles.questionPrompt} title={q.prompt}>
+                            {q.prompt}
+                          </span>
+                          <span
+                            style={{
+                              ...styles.questionScore,
+                              color: getBarColor(q.avgSuccessRate),
+                            }}
+                          >
+                            {q.avgSuccessRate}%
+                          </span>
+                        </div>
+                      ))}
+                      {a.questions.length > 8 && (
+                        <p style={{ ...styles.sub, fontSize: 11, marginTop: 8 }}>
+                          +{a.questions.length - 8} more questions
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <span style={styles.barValue}>{q.avgSuccessRate}%</span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
-
-        <p style={{ ...styles.sub, fontSize: 12, marginTop: 16 }}>
-          Questions with lowest success rates — focus review here.
-        </p>
       </section>
     </div>
   );

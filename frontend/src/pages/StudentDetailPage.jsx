@@ -893,6 +893,77 @@ export default function StudentDetailPage() {
       <section style={styles.section}>
         <h2 style={styles.sectionTitle}>Previous Submissions</h2>
 
+        {/* Individual Student Stats */}
+        {submissions.length > 0 && (
+          <div style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(4, 1fr)",
+            gap: 12,
+            marginBottom: 20,
+          }}>
+            <div style={{
+              background: theme.colors.muted,
+              borderRadius: 10,
+              padding: 14,
+              textAlign: "center",
+            }}>
+              <p style={{ fontSize: 24, fontWeight: 700, color: theme.colors.primary, margin: 0 }}>
+                {submissions.length}
+              </p>
+              <p style={{ fontSize: 11, color: theme.colors.textSecondary, margin: "4px 0 0", textTransform: "uppercase", fontWeight: 600 }}>
+                Submissions
+              </p>
+            </div>
+            <div style={{
+              background: theme.colors.muted,
+              borderRadius: 10,
+              padding: 14,
+              textAlign: "center",
+            }}>
+              <p style={{
+                fontSize: 24,
+                fontWeight: 700,
+                color: (() => {
+                  const avg = Math.round(submissions.reduce((a, s) => a + (s.percentage || 0), 0) / submissions.length);
+                  return avg >= 80 ? theme.colors.success : avg >= 50 ? theme.colors.primary : theme.colors.error;
+                })(),
+                margin: 0
+              }}>
+                {Math.round(submissions.reduce((a, s) => a + (s.percentage || 0), 0) / submissions.length)}%
+              </p>
+              <p style={{ fontSize: 11, color: theme.colors.textSecondary, margin: "4px 0 0", textTransform: "uppercase", fontWeight: 600 }}>
+                Avg Score
+              </p>
+            </div>
+            <div style={{
+              background: theme.colors.muted,
+              borderRadius: 10,
+              padding: 14,
+              textAlign: "center",
+            }}>
+              <p style={{ fontSize: 24, fontWeight: 700, color: theme.colors.success, margin: 0 }}>
+                {Math.max(...submissions.map(s => s.percentage || 0))}%
+              </p>
+              <p style={{ fontSize: 11, color: theme.colors.textSecondary, margin: "4px 0 0", textTransform: "uppercase", fontWeight: 600 }}>
+                Best Score
+              </p>
+            </div>
+            <div style={{
+              background: theme.colors.muted,
+              borderRadius: 10,
+              padding: 14,
+              textAlign: "center",
+            }}>
+              <p style={{ fontSize: 24, fontWeight: 700, color: theme.colors.error, margin: 0 }}>
+                {Math.min(...submissions.map(s => s.percentage || 0))}%
+              </p>
+              <p style={{ fontSize: 11, color: theme.colors.textSecondary, margin: "4px 0 0", textTransform: "uppercase", fontWeight: 600 }}>
+                Lowest Score
+              </p>
+            </div>
+          </div>
+        )}
+
         {submissions.length === 0 ? (
           <p style={styles.emptyText}>No submissions yet.</p>
         ) : (
