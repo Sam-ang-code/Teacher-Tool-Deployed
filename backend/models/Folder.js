@@ -30,11 +30,16 @@ const FolderSchema = new mongoose.Schema(
             required: true,
             trim: true,
         },
+        // Soft delete fields
+        deletedAt: { type: Date },
+        expireAt: { type: Date }, // TTL index field
     },
     { timestamps: true }
 );
 
 // Compound index for efficient queries
 FolderSchema.index({ teacherId: 1, classroomId: 1, path: 1 }, { unique: true });
+// TTL index for auto-deletion
+FolderSchema.index({ expireAt: 1 }, { expireAfterSeconds: 0 });
 
 export default mongoose.model("Folder", FolderSchema);

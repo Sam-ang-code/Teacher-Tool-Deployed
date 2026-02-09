@@ -91,8 +91,18 @@ const AssessmentSchema = new mongoose.Schema(
     choiceGroups: { type: [ChoiceGroupSchema], default: [] },
 
     questions: [QuestionSchema],
+
+    termId: { type: mongoose.Schema.Types.ObjectId, ref: "Term" }, // Optional term link
+    classroomId: { type: mongoose.Schema.Types.ObjectId, ref: "Classroom" }, // Optional classroom link
+
+    // Soft delete fields
+    deletedAt: { type: Date },
+    expireAt: { type: Date }, // TTL index field
   },
   { timestamps: true }
 );
+
+// TTL index: automatically delete documents where 'expireAt' is set, after 0 seconds (instantly at that time)
+AssessmentSchema.index({ expireAt: 1 }, { expireAfterSeconds: 0 });
 
 export default mongoose.model("Assessment", AssessmentSchema);

@@ -162,15 +162,32 @@ export default function AssessmentsPage() {
     fetchTerms();
   }, [selectedClassroom]);
 
+  const [isTrashMode, setIsTrashMode] = useState(false);
+  const [trashAssessments, setTrashAssessments] = useState([]);
+  const [trashFolders, setTrashFolders] = useState([]);
+  const [showConfirm, setShowConfirm] = useState(null); // { message, onConfirm, type: "delete"|"restore" }
+
   async function refreshList() {
     setLoadingList(true);
     setErr("");
     try {
-      const list = await api.listAssessments({ classroomId: selectedClassroom?._id });
-      setAssessments(Array.isArray(list) ? list : []);
+      if (isTrashMode) {
+        const [aList, fList] = await Promise.all([
+          api.listTrash({ classroomId: selectedClassroom?._id }),
+          api.getFolderTrash(selectedClassroom?._id)
+        ]);
+        setTrashAssessments(Array.isArray(aList) ? aList : []);
+        setTrashFolders(Array.isArray(fList) ? fList : []);
+      } else {
+        const list = await api.listAssessments({ classroomId: selectedClassroom?._id });
+        setAssessments(Array.isArray(list) ? list : []);
+        // Folders are fetched in their own useEffect, but we should reload them too if we deleted folders
+        const fList = await api.getFolders(selectedClassroom?._id);
+        setDbFolders(fList || []);
+      }
     } catch (e) {
       console.error(e);
-      setErr("Failed to load assessments.");
+      setErr("Failed to load items.");
     } finally {
       setLoadingList(false);
     }
@@ -264,11 +281,11 @@ export default function AssessmentsPage() {
     }
   }
 
-  // Fetch persistent folders
+  // Fetch persistent folders (only if not in trash mode)
   useEffect(() => {
     async function fetchFolders() {
-      if (!selectedClassroom?._id) {
-        setDbFolders([]);
+      if (!selectedClassroom?._id || isTrashMode) {
+        if (!isTrashMode) setDbFolders([]);
         return;
       }
       try {
@@ -280,7 +297,7 @@ export default function AssessmentsPage() {
       }
     }
     fetchFolders();
-  }, [selectedClassroom]);
+  }, [selectedClassroom, isTrashMode]);
 
   // Extract subfolders at current path (merge DB folders + assessment-derived folders)
   const subfolders = useMemo(() => {
@@ -400,6 +417,65 @@ export default function AssessmentsPage() {
     }
   }
 
+  // Delete / Restore functions
+  function confirmAction(message, action) {
+    setShowConfirm({ message, onConfirm: action });
+  }
+
+  async function handleDeleteFolder(id, name) {
+    setShowConfirm({
+      message: `Are you sure you want to delete folder "${name}"? It will be moved to Trash for 5 days.`,
+      onConfirm: async () => {
+        try {
+          await api.deleteFolder(id);
+          await refreshList();
+        } catch (e) {
+          console.error(e);
+          setErr("Failed to delete folder");
+        }
+      }
+    });
+  }
+
+  async function handleDeleteAssessment(id, title) {
+    setShowConfirm({
+      message: `Are you sure you want to delete assessment "${title}"? It will be moved to Trash for 5 days.`,
+      onConfirm: async () => {
+        try {
+          await api.deleteAssessment(id);
+          await refreshList();
+        } catch (e) {
+          console.error(e);
+          setErr("Failed to delete assessment");
+        }
+      }
+    });
+  }
+
+  async function handleRestore(type, id) {
+    try {
+      if (type === "folder") await api.restoreFolder(id);
+      else await api.restoreAssessment(id);
+      await refreshList();
+    } catch (e) {
+      console.error(e);
+      setErr("Failed to restore item");
+    }
+  }
+
+  function getDaysUsed(deletedAt) {
+    if (!deletedAt) return "";
+    const days = 5 - (new Date() - new Date(deletedAt)) / (1000 * 60 * 60 * 24);
+    if (days <= 0) return "Deleting soon...";
+    // If < 1 day, show hours
+    if (days < 1) {
+      const hours = Math.floor(days * 24);
+      const mins = Math.floor((days * 24 - hours) * 60);
+      return `${hours}h ${mins}m left`;
+    }
+    return `${Math.ceil(days)} days left`;
+  }
+
   function resetCreateState() {
     setStatus("");
     setCreatedAssessment(null);
@@ -430,6 +506,16 @@ export default function AssessmentsPage() {
     }
   }
 
+  // Target folder for new assessment (defaults to currentPath)
+  const [targetFolder, setTargetFolder] = useState(currentPath);
+
+  // Update target folder when opening create panel
+  useEffect(() => {
+    if (showCreate) {
+      setTargetFolder(currentPath);
+    }
+  }, [showCreate, currentPath]);
+
   async function uploadJson() {
     if (!jsonPreview) return;
     setLoading(true);
@@ -439,6 +525,7 @@ export default function AssessmentsPage() {
     try {
       const res = await api.importAssessment({
         ...jsonPreview,
+        folderPath: targetFolder, // Use selected folder
         classroomId: selectedClassroom?._id
       });
       setCreatedAssessment(res);
@@ -467,7 +554,7 @@ export default function AssessmentsPage() {
         markingFile,
         title,
         subject,
-        folder: currentPath, // Use current path as folder
+        folder: targetFolder, // Use selected folder
         termId: termId || undefined,
         classroomId: selectedClassroom?._id,
         importModel,
@@ -494,15 +581,19 @@ export default function AssessmentsPage() {
         </div>
 
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-          <button style={btnStyle("ghost")} onClick={() => setShowAddToFolder(true)}>
-            + Add Assessments Here
-          </button>
-          <button style={btnStyle("ghost")} onClick={() => setShowNewFolder(true)}>
-            + New Folder
-          </button>
-          <button style={btnStyle("ghost")} onClick={() => setShowCreate((s) => !s)}>
-            {showCreate ? "Cancel" : "+ Create"}
-          </button>
+          {!isTrashMode && (
+            <>
+              <button style={btnStyle("ghost")} onClick={() => setShowAddToFolder(true)}>
+                + Move Assessments Here
+              </button>
+              <button style={btnStyle("ghost")} onClick={() => setShowNewFolder(true)}>
+                + New Folder
+              </button>
+              <button style={btnStyle("ghost")} onClick={() => setShowCreate((s) => !s)}>
+                {showCreate ? "Cancel" : "+ Create Assessments"}
+              </button>
+            </>
+          )}
           <button style={btnStyle("ghost")} onClick={refreshList} disabled={loadingList}>
             {loadingList ? "..." : "↻"}
           </button>
@@ -548,11 +639,14 @@ export default function AssessmentsPage() {
       {/* Breadcrumb Navigation */}
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
         <button
-          onClick={() => navigateToBreadcrumb(-1)}
+          onClick={() => {
+            setIsTrashMode(false);
+            setCurrentPath("");
+          }}
           style={{
-            background: currentPath === "" ? theme.colors.primary + "15" : "transparent",
-            border: `1px solid ${currentPath === "" ? theme.colors.primary : theme.colors.border}`,
-            color: currentPath === "" ? theme.colors.primary : theme.colors.text,
+            background: !isTrashMode && currentPath === "" ? theme.colors.primary + "15" : "transparent",
+            border: `1px solid ${!isTrashMode && currentPath === "" ? theme.colors.primary : theme.colors.border}`,
+            color: !isTrashMode && currentPath === "" ? theme.colors.primary : theme.colors.text,
             padding: "6px 12px",
             borderRadius: 6,
             cursor: "pointer",
@@ -562,26 +656,46 @@ export default function AssessmentsPage() {
         >
           🏠 Home
         </button>
-        {breadcrumbParts.map((part, idx) => (
-          <React.Fragment key={idx}>
+
+        {isTrashMode ? (
+          <>
             <span style={{ color: theme.colors.textSecondary }}>/</span>
             <button
-              onClick={() => navigateToBreadcrumb(idx)}
               style={{
-                background: idx === breadcrumbParts.length - 1 ? theme.colors.primary + "15" : "transparent",
-                border: `1px solid ${idx === breadcrumbParts.length - 1 ? theme.colors.primary : theme.colors.border}`,
-                color: idx === breadcrumbParts.length - 1 ? theme.colors.primary : theme.colors.text,
+                background: theme.colors.error + "15",
+                border: `1px solid ${theme.colors.error}`,
+                color: theme.colors.error,
                 padding: "6px 12px",
                 borderRadius: 6,
-                cursor: "pointer",
+                cursor: "default",
                 fontWeight: 600,
                 fontSize: 13,
               }}
             >
-              📁 {part}
+              🗑️ Trash
             </button>
-          </React.Fragment>
-        ))}
+          </>
+        ) : (
+          breadcrumbParts.map((part, idx) => (
+            <React.Fragment key={idx}>
+              <span style={{ color: theme.colors.textSecondary }}>/</span>
+              <button
+                onClick={() => navigateToBreadcrumb(idx)}
+                style={{
+                  background: idx === breadcrumbParts.length - 1 ? theme.colors.primary + "15" : "transparent",
+                  border: `1px solid ${idx === breadcrumbParts.length - 1 ? theme.colors.primary : theme.colors.border}`,
+                  color: idx === breadcrumbParts.length - 1 ? theme.colors.primary : theme.colors.text,
+                  padding: "6px 12px",
+                  borderRadius: 6,
+                  cursor: "pointer",
+                  fontWeight: 600,
+                  fontSize: 13,
+                }}
+              >
+                📁 {part}
+              </button>
+            </React.Fragment>
+          )))}
       </div>
 
       {/* New folder prompt */}
@@ -627,10 +741,28 @@ export default function AssessmentsPage() {
                 </div>
               </div>
 
-              {/* Show current folder location */}
-              <div style={{ marginTop: 12, padding: 10, background: theme.colors.blueSoft, borderRadius: 6, fontSize: 13 }}>
-                📁 <strong>Saving to:</strong>{" "}
-                <span style={{ color: theme.colors.primary }}>{currentPath || "Home (root)"}</span>
+              {/* Folder Selector */}
+              <div style={{ marginTop: 12, padding: 10, background: theme.colors.blueSoft, borderRadius: 6 }}>
+                <label style={{ fontSize: 12, fontWeight: 700, marginBottom: 4, display: 'block' }}>Save to Folder</label>
+                <select
+                  value={targetFolder}
+                  onChange={(e) => setTargetFolder(e.target.value)}
+                  style={{
+                    width: "100%",
+                    padding: "8px 10px",
+                    borderRadius: 6,
+                    border: `1px solid ${theme.colors.border}`,
+                    fontSize: 13,
+                    background: "#fff",
+                    cursor: "pointer"
+                  }}
+                >
+                  {allFolderPaths.map((path) => (
+                    <option key={path} value={path}>
+                      {path === "" ? "🏠 Home (root)" : `📁 ${path}`}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               {/* Term selector row */}
@@ -769,122 +901,244 @@ export default function AssessmentsPage() {
 
       <div style={{ marginTop: 24 }}>
         {/* Folder Cards Grid */}
-        {subfolders.length > 0 && (
-          <div style={{ marginBottom: 24 }}>
+        <div style={{ marginBottom: 24 }}>
+          {/* Header */}
+          {(subfolders.length > 0 || (!currentPath && !isTrashMode) || (isTrashMode && trashFolders.length > 0)) && (
             <h3 style={{ fontSize: 14, fontWeight: 600, color: theme.colors.textSecondary, marginBottom: 12, textTransform: "uppercase" }}>
-              Folders ({subfolders.length})
+              {isTrashMode ? `Deleted Folders (${trashFolders.length})` : `Folders (${subfolders.length})`}
             </h3>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12 }}>
-              {subfolders.map((folderName) => (
+          )}
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12 }}>
+            {/* Trash Folder Card (Only at root and not in trash mode) */}
+            {!isTrashMode && currentPath === "" && (
+              <div
+                onClick={() => {
+                  setIsTrashMode(true);
+                  setCurrentPath(""); // Trash is at root virtual path
+                  setAssessments([]); // Clear normal view
+                  setDbFolders([]);
+                }}
+                style={{
+                  padding: 16,
+                  border: `1px solid ${theme.colors.border}`,
+                  borderRadius: 12,
+                  background: theme.colors.surface,
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 12,
+                  transition: "all 0.2s",
+                  boxShadow: theme.shadows.card,
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.transform = "translateY(-2px)";
+                  e.currentTarget.style.boxShadow = "0 4px 12px rgba(0,0,0,0.1)";
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.transform = "translateY(0)";
+                  e.currentTarget.style.boxShadow = theme.shadows.card;
+                }}
+              >
+                <span style={{ fontSize: 28 }}>🗑️</span>
+                <div>
+                  <div style={{ fontWeight: 600, color: theme.colors.text }}>Trash</div>
+                  <div style={{ fontSize: 12, color: theme.colors.textSecondary }}>Deleted items</div>
+                </div>
+              </div>
+            )}
+
+            {/* Render Folders (Normal or Trash) */}
+            {(isTrashMode ? trashFolders : subfolders).map((f) => {
+              const name = isTrashMode ? f.name : f; // Trash has objects, normal has strings
+              const id = isTrashMode ? f._id : dbFolders.find(dbf => dbf.path === (currentPath ? `${currentPath}/${f}` : f))?._id;
+
+              return (
                 <div
-                  key={folderName}
-                  onClick={() => navigateToFolder(folderName)}
+                  key={isTrashMode ? f._id : name}
+                  onClick={() => !isTrashMode && navigateToFolder(name)}
                   style={{
                     padding: 16,
                     border: `1px solid ${theme.colors.border}`,
                     borderRadius: 12,
-                    background: theme.colors.surface,
-                    cursor: "pointer",
+                    background: isTrashMode ? theme.colors.error + "08" : theme.colors.surface,
+                    cursor: isTrashMode ? "default" : "pointer",
                     display: "flex",
                     alignItems: "center",
+                    justifyContent: "space-between", // Spread content
                     gap: 12,
                     transition: "all 0.2s",
                     boxShadow: theme.shadows.card,
+                    position: "relative"
                   }}
                   onMouseEnter={(e) => {
-                    e.currentTarget.style.transform = "translateY(-2px)";
-                    e.currentTarget.style.boxShadow = "0 4px 12px rgba(0,0,0,0.1)";
+                    if (!isTrashMode) {
+                      e.currentTarget.style.transform = "translateY(-2px)";
+                      e.currentTarget.style.boxShadow = "0 4px 12px rgba(0,0,0,0.1)";
+                    }
                   }}
                   onMouseLeave={(e) => {
-                    e.currentTarget.style.transform = "translateY(0)";
-                    e.currentTarget.style.boxShadow = theme.shadows.card;
+                    if (!isTrashMode) {
+                      e.currentTarget.style.transform = "translateY(0)";
+                      e.currentTarget.style.boxShadow = theme.shadows.card;
+                    }
                   }}
                 >
-                  <span style={{ fontSize: 28 }}>📁</span>
-                  <div>
-                    <div style={{ fontWeight: 600, color: theme.colors.text }}>{folderName}</div>
-                    <div style={{ fontSize: 12, color: theme.colors.textSecondary }}>Folder</div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <span style={{ fontSize: 28 }}>{isTrashMode ? "📁" : "📁"}</span>
+                    <div>
+                      <div style={{ fontWeight: 600, color: theme.colors.text }}>{name}</div>
+                      <div style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+                        {isTrashMode ? getDaysUsed(f.deletedAt) : "Folder"}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Actions */}
+                  <div onClick={(e) => e.stopPropagation()}>
+                    {isTrashMode ? (
+                      <button
+                        title="Restore"
+                        onClick={() => handleRestore("folder", id)}
+                        style={{ ...btnStyle("ghost"), padding: 4, color: theme.colors.success }}
+                      >
+                        ♻️
+                      </button>
+                    ) : (
+                      id && ( // Only show delete if mapped to a DB folder (should be always now)
+                        <button
+                          title="Delete"
+                          onClick={() => handleDeleteFolder(id, name)}
+                          style={{
+                            border: "none",
+                            background: "transparent",
+                            color: theme.colors.error, // Red X
+                            cursor: "pointer",
+                            fontSize: 16,
+                            padding: 4,
+                            opacity: 0.6,
+                          }}
+                          onMouseEnter={e => e.currentTarget.style.opacity = 1}
+                          onMouseLeave={e => e.currentTarget.style.opacity = 0.6}
+                        >
+                          ✕
+                        </button>
+                      )
+                    )}
                   </div>
                 </div>
-              ))}
-            </div>
+              );
+            })}
           </div>
-        )}
+        </div>
 
-        {/* Assessments in current folder */}
+        {/* Assessments List */}
         <div>
-          {assessmentsAtPath.length > 0 && (
-            <h3 style={{ fontSize: 14, fontWeight: 600, color: theme.colors.textSecondary, marginBottom: 12, textTransform: "uppercase" }}>
-              Assessments ({assessmentsAtPath.length})
-            </h3>
-          )}
+          <h3 style={{ fontSize: 14, fontWeight: 600, color: theme.colors.textSecondary, marginBottom: 12, textTransform: "uppercase" }}>
+            {isTrashMode ? `Deleted Assessments (${trashAssessments.length})` : `Assessments (${assessmentsAtPath.length})`}
+          </h3>
 
-          {subfolders.length === 0 && assessmentsAtPath.length === 0 ? (
+          {(isTrashMode ? trashAssessments : assessmentsAtPath).length === 0 ? (
             <div style={{ padding: 40, textAlign: "center", border: `2px dashed ${theme.colors.border}`, borderRadius: 16, color: theme.colors.textSecondary }}>
-              <h3>📂 Empty folder</h3>
-              <p>Use <strong>+ New Folder</strong> to create a subfolder or <strong>+ Create Assessment</strong> to add an assessment here.</p>
+              <h3>{isTrashMode ? "🗑️ Trash is empty" : "📂 Empty folder"}</h3>
+              {!isTrashMode && <p>Use <strong>+ New Folder</strong> or <strong>+ Create Assessments</strong> to add content.</p>}
             </div>
-          ) : assessmentsAtPath.length > 0 && (
+          ) : (
             <div style={styles.tableCard}>
               <table style={styles.table}>
                 <thead>
                   <tr>
                     <th style={{ ...styles.th, width: 40 }}>
-                      <input
-                        type="checkbox"
-                        checked={assessmentsAtPath.length > 0 && selectedIds.size === assessmentsAtPath.length}
-                        onChange={toggleSelectAll}
-                        style={{ cursor: "pointer" }}
-                      />
+                      {!isTrashMode && (
+                        <input
+                          type="checkbox"
+                          checked={assessmentsAtPath.length > 0 && selectedIds.size === assessmentsAtPath.length}
+                          onChange={toggleSelectAll}
+                          style={{ cursor: "pointer" }}
+                        />
+                      )}
                     </th>
                     <th style={styles.th}>Title</th>
                     <th style={styles.th}>Subject</th>
                     <th style={styles.th}>Questions</th>
-                    <th style={styles.th}>Last Updated</th>
+                    <th style={styles.th}>{isTrashMode ? "Deleted" : "Last Updated"}</th>
                     <th style={{ ...styles.th, textAlign: "right" }}>Action</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {assessmentsAtPath.map((a) => (
+                  {(isTrashMode ? trashAssessments : assessmentsAtPath).map((a) => (
                     <tr key={a._id} style={{ background: selectedIds.has(a._id) ? theme.colors.primary + "08" : "transparent" }}>
                       <td style={styles.td}>
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.has(a._id)}
-                          onChange={() => toggleSelection(a._id)}
-                          style={{ cursor: "pointer" }}
-                        />
+                        {!isTrashMode && (
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.has(a._id)}
+                            onChange={() => toggleSelection(a._id)}
+                            style={{ cursor: "pointer" }}
+                          />
+                        )}
                       </td>
                       <td style={styles.td}>
                         <div style={{ fontWeight: 600, color: theme.colors.text }}>{a.title || "Untitled"}</div>
+                        {isTrashMode && <div style={{ fontSize: 11, color: theme.colors.error }}>{getDaysUsed(a.deletedAt)}</div>}
                       </td>
                       <td style={styles.td}>{a.subject || "–"}</td>
                       <td style={styles.td}>{Array.isArray(a.questions) ? a.questions.length : "–"}</td>
-                      <td style={styles.td}>{safeDate(a.updatedAt || a.createdAt || a.date)}</td>
+                      <td style={styles.td}>
+                        {isTrashMode ? safeDate(a.deletedAt) : safeDate(a.updatedAt || a.createdAt || a.date)}
+                      </td>
                       <td style={{ ...styles.td, textAlign: "right" }}>
                         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-                          <button
-                            style={{
-                              padding: "4px 10px",
-                              border: `1px solid ${theme.colors.border}`,
-                              borderRadius: 4,
-                              background: "transparent",
-                              color: theme.colors.textSecondary,
-                              fontSize: 12,
-                              fontWeight: 600,
-                              cursor: "pointer",
-                            }}
-                            onClick={() => {
-                              setMovingAssessment(a);
-                              setMoveTargetPath(a.folderPath || "");
-                              setShowMoveDialog(true);
-                            }}
-                          >
-                            Move
-                          </button>
-                          <Link to={`/assessments/${a._id}`} style={{ fontWeight: 600, color: theme.colors.primary, textDecoration: "none" }}>
-                            Open
-                          </Link>
+                          {isTrashMode ? (
+                            <button
+                              style={{ ...btnStyle("primary"), padding: "4px 10px", fontSize: 12 }}
+                              onClick={() => handleRestore("assessment", a._id)}
+                            >
+                              Restore
+                            </button>
+                          ) : (
+                            <>
+                              <button
+                                style={{
+                                  padding: "4px 10px",
+                                  border: `1px solid ${theme.colors.border}`,
+                                  borderRadius: 4,
+                                  background: "transparent",
+                                  color: theme.colors.textSecondary,
+                                  fontSize: 12,
+                                  fontWeight: 600,
+                                  cursor: "pointer",
+                                }}
+                                onClick={() => {
+                                  setMovingAssessment(a);
+                                  setMoveTargetPath(a.folderPath || "");
+                                  setShowMoveDialog(true);
+                                }}
+                              >
+                                Move
+                              </button>
+                              <Link to={`/assessments/${a._id}`} style={{ fontWeight: 600, color: theme.colors.primary, textDecoration: "none", fontSize: 13, padding: "4px 8px" }}>
+                                Open
+                              </Link>
+                              <button
+                                title="Delete"
+                                onClick={() => handleDeleteAssessment(a._id, a.title)}
+                                style={{
+                                  border: "none",
+                                  background: "transparent",
+                                  color: theme.colors.error,
+                                  cursor: "pointer",
+                                  fontSize: 16,
+                                  padding: "0 4px",
+                                  opacity: 0.6
+                                }}
+                                onMouseEnter={e => e.currentTarget.style.opacity = 1}
+                                onMouseLeave={e => e.currentTarget.style.opacity = 0.6}
+                              >
+                                ✕
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -895,6 +1149,29 @@ export default function AssessmentsPage() {
           )}
         </div>
       </div>
+
+      {/* Confirmation Modal */}
+      {showConfirm && (
+        <div style={{
+          position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)",
+          display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000
+        }}>
+          <div style={{
+            background: theme.colors.surface, borderRadius: 12, padding: 24,
+            maxWidth: 400, boxShadow: "0 8px 32px rgba(0,0,0,0.2)"
+          }}>
+            <h3 style={{ marginTop: 0 }}>Confirm Action</h3>
+            <p style={{ color: theme.colors.textSecondary }}>{showConfirm.message}</p>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 20 }}>
+              <button style={btnStyle("ghost")} onClick={() => setShowConfirm(null)}>Cancel</button>
+              <button style={btnStyle("primary")} onClick={() => {
+                showConfirm.onConfirm();
+                setShowConfirm(null);
+              }}>Confirm</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Move Dialog Popup */}
       {showMoveDialog && (
