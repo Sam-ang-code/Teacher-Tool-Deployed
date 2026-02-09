@@ -195,7 +195,7 @@ export default function AssessmentsPage() {
 
   useEffect(() => {
     if (selectedClassroom) refreshList();
-  }, [selectedClassroom]);
+  }, [selectedClassroom, isTrashMode]);
 
   // File explorer: current path (empty = root)
   const [currentPath, setCurrentPath] = useState("");
