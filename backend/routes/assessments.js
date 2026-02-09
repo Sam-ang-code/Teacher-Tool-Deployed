@@ -317,5 +317,32 @@ router.get("/:id/results.csv", async (req, res) => {
   }
 });
 
+/**
+ * DELETE /assessments/:id
+ * Soft delete assessment
+ */
+router.delete("/:id", async (req, res) => {
+  try {
+    const assessment = await Assessment.findOne({
+      _id: req.params.id,
+      teacherId: req.teacherId,
+    });
+
+    if (!assessment) return res.status(404).json({ error: "Assessment not found" });
+
+    const expiry = new Date();
+    expiry.setDate(expiry.getDate() + 5); // 5 days
+
+    assessment.deletedAt = new Date();
+    assessment.expireAt = expiry;
+    await assessment.save();
+
+    res.json({ success: true });
+  } catch (err) {
+    console.error("Error deleting assessment:", err);
+    res.status(500).json({ error: "Failed to delete assessment" });
+  }
+});
+
 export default router;
 
