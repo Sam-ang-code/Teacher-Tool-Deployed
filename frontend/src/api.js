@@ -241,6 +241,25 @@ export const api = {
       await axios.post(`${BASE}/terms/setup-defaults`, { classroomId }, { headers: authHeaders() })
     ).data,
 
+  // FOLDERS
+  getFolders: async (classroomId) =>
+    (
+      await axios.get(`${BASE}/folders`, {
+        headers: authHeaders(),
+        params: { classroomId },
+      })
+    ).data,
+
+  createFolder: async (data) =>
+    (
+      await axios.post(`${BASE}/folders`, data, { headers: authHeaders() })
+    ).data,
+
+  deleteFolder: async (id) =>
+    (
+      await axios.delete(`${BASE}/folders/${id}`, { headers: authHeaders() })
+    ).data,
+
   // BLOCK GAME LEADERBOARD
   getBlockGameLeaderboard: async (limit = 20) =>
     (

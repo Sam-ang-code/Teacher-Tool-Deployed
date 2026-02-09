@@ -185,22 +185,158 @@ export default function AssessmentsPage() {
   const [newFolderName, setNewFolderName] = useState("");
   const [showNewFolder, setShowNewFolder] = useState(false);
 
-  // Extract subfolders at current path
+  // Persistent folders from database
+  const [dbFolders, setDbFolders] = useState([]);
+
+  // Move dialog state
+  const [showMoveDialog, setShowMoveDialog] = useState(false);
+  const [movingAssessment, setMovingAssessment] = useState(null);
+  const [moveTargetPath, setMoveTargetPath] = useState("");
+
+  // Multi-select state
+  const [selectedIds, setSelectedIds] = useState(new Set());
+  const [isBulkMoving, setIsBulkMoving] = useState(false);
+
+  // Add existing assessments to folder state
+  const [showAddToFolder, setShowAddToFolder] = useState(false);
+  const [addToFolderSearch, setAddToFolderSearch] = useState("");
+  const [addToFolderSelected, setAddToFolderSelected] = useState(new Set());
+
+  // Toggle selection of an assessment
+  function toggleSelection(id) {
+    const next = new Set(selectedIds);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setSelectedIds(next);
+  }
+
+  // Toggle select all in current view
+  function toggleSelectAll() {
+    if (selectedIds.size === assessmentsAtPath.length) {
+      setSelectedIds(new Set()); // Deselect all
+    } else {
+      const next = new Set();
+      assessmentsAtPath.forEach((a) => next.add(a._id));
+      setSelectedIds(next);
+    }
+  }
+
+  // Bulk move selected assessments
+  async function bulkMove(targetPath) {
+    setIsBulkMoving(true);
+    try {
+      // Execute moves in parallel
+      await Promise.all(
+        Array.from(selectedIds).map((id) =>
+          api.updateAssessment(id, { folderPath: targetPath })
+        )
+      );
+      await refreshList();
+      setSelectedIds(new Set());
+      setStatus(`Moved ${selectedIds.size} assessments to "${targetPath || "Home"}"`);
+    } catch (err) {
+      console.error("Failed to bulk move:", err);
+      setErr("Failed to move some assessments");
+    } finally {
+      setIsBulkMoving(false);
+      setShowMoveDialog(false);
+    }
+  }
+
+  // Add checked assessments to current folder
+  async function addAssessmentsToFolder() {
+    setIsBulkMoving(true);
+    try {
+      await Promise.all(
+        Array.from(addToFolderSelected).map((id) =>
+          api.updateAssessment(id, { folderPath: currentPath })
+        )
+      );
+      await refreshList();
+      setAddToFolderSelected(new Set());
+      setShowAddToFolder(false);
+      setStatus(`Added ${addToFolderSelected.size} assessments to "${currentPath}"`);
+    } catch (err) {
+      console.error("Failed to add assessments:", err);
+      setErr("Failed to add assessments to folder");
+    } finally {
+      setIsBulkMoving(false);
+    }
+  }
+
+  // Fetch persistent folders
+  useEffect(() => {
+    async function fetchFolders() {
+      if (!selectedClassroom?._id) {
+        setDbFolders([]);
+        return;
+      }
+      try {
+        const data = await api.getFolders(selectedClassroom._id);
+        setDbFolders(data || []);
+      } catch (err) {
+        console.error("Failed to fetch folders:", err);
+        setDbFolders([]);
+      }
+    }
+    fetchFolders();
+  }, [selectedClassroom]);
+
+  // Extract subfolders at current path (merge DB folders + assessment-derived folders)
   const subfolders = useMemo(() => {
     const set = new Set();
-    (assessments || []).forEach((a) => {
-      const path = a.folderPath || "";
-      // If path starts with currentPath, extract the next level folder
-      if (path.startsWith(currentPath)) {
-        const rest = path.slice(currentPath.length);
+
+    // From DB folders
+    (dbFolders || []).forEach((f) => {
+      const path = f.path || "";
+      if (currentPath === "") {
+        // At root, show top-level folders
+        const parts = path.split("/").filter(Boolean);
+        if (parts.length > 0) {
+          set.add(parts[0]);
+        }
+      } else if (path.startsWith(currentPath + "/")) {
+        // Inside a folder, show next level
+        const rest = path.slice(currentPath.length + 1);
         const parts = rest.split("/").filter(Boolean);
         if (parts.length > 0) {
           set.add(parts[0]);
         }
       }
     });
+
+    // From assessments (derive folders from assessment paths)
+    (assessments || []).forEach((a) => {
+      const path = a.folderPath || "";
+      if (path.startsWith(currentPath)) {
+        const startIdx = currentPath.length === 0 ? 0 : currentPath.length + 1;
+        const rest = path.slice(startIdx);
+        const parts = rest.split("/").filter(Boolean);
+        if (parts.length > 0) {
+          set.add(parts[0]);
+        }
+      }
+    });
+
     return Array.from(set).sort();
-  }, [assessments, currentPath]);
+  }, [assessments, currentPath, dbFolders]);
+
+  // All folder paths for Move dialog
+  const allFolderPaths = useMemo(() => {
+    const set = new Set([""]);  // Include root
+
+    // From DB folders
+    (dbFolders || []).forEach((f) => {
+      if (f.path) set.add(f.path);
+    });
+
+    // From assessments
+    (assessments || []).forEach((a) => {
+      if (a.folderPath) set.add(a.folderPath);
+    });
+
+    return Array.from(set).sort();
+  }, [assessments, dbFolders]);
 
   // Get assessments at exactly this path (not in subfolders)
   const assessmentsAtPath = useMemo(() => {
@@ -230,14 +366,27 @@ export default function AssessmentsPage() {
     }
   }
 
-  // Create new folder
-  function createFolder() {
+  // Create new folder (persist to DB)
+  async function createFolder() {
     if (!newFolderName.trim()) return;
-    // Folders are virtual - we just need an assessment with this path
-    // For now, close the prompt - the folder will appear when an assessment is added there
+
+    const newPath = currentPath ? `${currentPath}/${newFolderName.trim()}` : newFolderName.trim();
+
+    try {
+      await api.createFolder({
+        classroomId: selectedClassroom?._id,
+        path: newPath,
+        name: newFolderName.trim(),
+      });
+      // Refresh folders
+      const data = await api.getFolders(selectedClassroom._id);
+      setDbFolders(data || []);
+    } catch (err) {
+      console.error("Failed to create folder:", err);
+    }
+
     setShowNewFolder(false);
     setNewFolderName("");
-    // Navigate to the new folder
     navigateToFolder(newFolderName.trim());
   }
 
@@ -345,17 +494,56 @@ export default function AssessmentsPage() {
         </div>
 
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          <button style={btnStyle("ghost")} onClick={() => setShowAddToFolder(true)}>
+            + Add Assessments Here
+          </button>
           <button style={btnStyle("ghost")} onClick={() => setShowNewFolder(true)}>
             + New Folder
           </button>
           <button style={btnStyle("ghost")} onClick={() => setShowCreate((s) => !s)}>
-            {showCreate ? "Cancel" : "+ Create Assessment"}
+            {showCreate ? "Cancel" : "+ Create"}
           </button>
           <button style={btnStyle("ghost")} onClick={refreshList} disabled={loadingList}>
             {loadingList ? "..." : "↻"}
           </button>
         </div>
       </div>
+
+      {/* Bulk Action Bar */}
+      {selectedIds.size > 0 && (
+        <div style={{
+          marginBottom: 16,
+          padding: "10px 16px",
+          background: theme.colors.primary + "15",
+          border: `1px solid ${theme.colors.primary}`,
+          borderRadius: 8,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}>
+          <div style={{ fontWeight: 600, color: theme.colors.primary }}>
+            {selectedIds.size} assessment{selectedIds.size !== 1 && "s"} selected
+          </div>
+          <div style={{ display: "flex", gap: 10 }}>
+            <button
+              style={{ ...btnStyle("primary"), padding: "6px 12px", fontSize: 13 }}
+              onClick={() => {
+                setMovingAssessment(null); // Null means bulk move
+                setMoveTargetPath("");
+                setShowMoveDialog(true);
+              }}
+            >
+              Move to Folder...
+            </button>
+            <button
+              style={{ ...btnStyle("ghost"), padding: "6px 12px", fontSize: 13 }}
+              onClick={() => setSelectedIds(new Set())}
+            >
+              Clear Selection
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Breadcrumb Navigation */}
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
@@ -641,6 +829,14 @@ export default function AssessmentsPage() {
               <table style={styles.table}>
                 <thead>
                   <tr>
+                    <th style={{ ...styles.th, width: 40 }}>
+                      <input
+                        type="checkbox"
+                        checked={assessmentsAtPath.length > 0 && selectedIds.size === assessmentsAtPath.length}
+                        onChange={toggleSelectAll}
+                        style={{ cursor: "pointer" }}
+                      />
+                    </th>
                     <th style={styles.th}>Title</th>
                     <th style={styles.th}>Subject</th>
                     <th style={styles.th}>Questions</th>
@@ -650,7 +846,15 @@ export default function AssessmentsPage() {
                 </thead>
                 <tbody>
                   {assessmentsAtPath.map((a) => (
-                    <tr key={a._id}>
+                    <tr key={a._id} style={{ background: selectedIds.has(a._id) ? theme.colors.primary + "08" : "transparent" }}>
+                      <td style={styles.td}>
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(a._id)}
+                          onChange={() => toggleSelection(a._id)}
+                          style={{ cursor: "pointer" }}
+                        />
+                      </td>
                       <td style={styles.td}>
                         <div style={{ fontWeight: 600, color: theme.colors.text }}>{a.title || "Untitled"}</div>
                       </td>
@@ -658,9 +862,30 @@ export default function AssessmentsPage() {
                       <td style={styles.td}>{Array.isArray(a.questions) ? a.questions.length : "–"}</td>
                       <td style={styles.td}>{safeDate(a.updatedAt || a.createdAt || a.date)}</td>
                       <td style={{ ...styles.td, textAlign: "right" }}>
-                        <Link to={`/assessments/${a._id}`} style={{ fontWeight: 600, color: theme.colors.primary, textDecoration: "none" }}>
-                          Open
-                        </Link>
+                        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                          <button
+                            style={{
+                              padding: "4px 10px",
+                              border: `1px solid ${theme.colors.border}`,
+                              borderRadius: 4,
+                              background: "transparent",
+                              color: theme.colors.textSecondary,
+                              fontSize: 12,
+                              fontWeight: 600,
+                              cursor: "pointer",
+                            }}
+                            onClick={() => {
+                              setMovingAssessment(a);
+                              setMoveTargetPath(a.folderPath || "");
+                              setShowMoveDialog(true);
+                            }}
+                          >
+                            Move
+                          </button>
+                          <Link to={`/assessments/${a._id}`} style={{ fontWeight: 600, color: theme.colors.primary, textDecoration: "none" }}>
+                            Open
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -670,6 +895,205 @@ export default function AssessmentsPage() {
           )}
         </div>
       </div>
+
+      {/* Move Dialog Popup */}
+      {showMoveDialog && (
+        <div style={{
+          position: "fixed",
+          inset: 0,
+          background: "rgba(0,0,0,0.5)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          zIndex: 999,
+        }}>
+          <div style={{
+            background: theme.colors.surface,
+            borderRadius: 12,
+            padding: 24,
+            minWidth: 400,
+            maxWidth: 500,
+            boxShadow: "0 8px 32px rgba(0,0,0,0.2)",
+          }}>
+            <h3 style={{ margin: 0, marginBottom: 16, color: theme.colors.text }}>
+              {movingAssessment ? `Move "${movingAssessment.title}"` : `Move ${selectedIds.size} Assessments`}
+            </h3>
+
+            <div style={{ marginBottom: 16 }}>
+              <label style={{ fontSize: 13, fontWeight: 600, display: "block", marginBottom: 8 }}>Select destination folder:</label>
+              <select
+                value={moveTargetPath}
+                onChange={(e) => setMoveTargetPath(e.target.value)}
+                style={{
+                  width: "100%",
+                  padding: "10px 12px",
+                  borderRadius: 6,
+                  border: `1px solid ${theme.colors.border}`,
+                  fontSize: 14,
+                  background: "#fff",
+                }}
+              >
+                {allFolderPaths.map((path) => (
+                  <option key={path} value={path}>
+                    {path === "" ? "🏠 Home (root)" : `📁 ${path}`}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div style={{ display: "flex", gap: 12, justifyContent: "flex-end" }}>
+              <button
+                style={btnStyle("ghost")}
+                onClick={() => {
+                  setShowMoveDialog(false);
+                  setMovingAssessment(null);
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                style={btnStyle("primary")}
+                onClick={async () => {
+                  if (movingAssessment) {
+                    await moveAssessment(movingAssessment._id, moveTargetPath);
+                  } else {
+                    await bulkMove(moveTargetPath);
+                  }
+                  setShowMoveDialog(false);
+                  setMovingAssessment(null);
+                }}
+              >
+                {isBulkMoving ? "Moving..." : "Move Here"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add Assessments to Folder Modal */}
+      {showAddToFolder && (
+        <div style={{
+          position: "fixed",
+          inset: 0,
+          background: "rgba(0,0,0,0.5)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          zIndex: 999,
+        }}>
+          <div style={{
+            background: theme.colors.surface,
+            borderRadius: 12,
+            padding: 24,
+            width: 600,
+            maxHeight: "80vh",
+            display: "flex",
+            flexDirection: "column",
+            boxShadow: "0 8px 32px rgba(0,0,0,0.2)",
+          }}>
+            <h3 style={{ margin: "0 0 16px", color: theme.colors.text }}>
+              Add Assessments to "{currentPath || "Home"}"
+            </h3>
+
+            <input
+              style={{ ...styles.input, marginBottom: 16 }}
+              placeholder="Search assessments..."
+              value={addToFolderSearch}
+              onChange={(e) => setAddToFolderSearch(e.target.value)}
+              autoFocus
+            />
+
+            <div style={{ flex: 1, overflowY: "auto", border: `1px solid ${theme.colors.border}`, borderRadius: 8, marginBottom: 16 }}>
+              <table style={styles.table}>
+                <thead>
+                  <tr>
+                    <th style={{ ...styles.th, width: 40 }}>
+                      <input
+                        type="checkbox"
+                        onChange={() => {
+                          // Toggle all visible
+                          const visible = assessments
+                            .filter(a => a.folderPath !== currentPath)
+                            .filter(a => !addToFolderSearch || (a.title || "").toLowerCase().includes(addToFolderSearch.toLowerCase()));
+
+                          if (addToFolderSelected.size === visible.length && visible.length > 0) {
+                            setAddToFolderSelected(new Set());
+                          } else {
+                            const next = new Set();
+                            visible.forEach(a => next.add(a._id));
+                            setAddToFolderSelected(next);
+                          }
+                        }}
+                        checked={addToFolderSelected.size > 0 && assessments.filter(a => a.folderPath !== currentPath).filter(a => !addToFolderSearch || (a.title || "").toLowerCase().includes(addToFolderSearch.toLowerCase())).length === addToFolderSelected.size}
+                      />
+                    </th>
+                    <th style={styles.th}>Assessment</th>
+                    <th style={styles.th}>Current Location</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {assessments
+                    .filter(a => a.folderPath !== currentPath) // Hide ones already here
+                    .filter(a => !addToFolderSearch || (a.title || "").toLowerCase().includes(addToFolderSearch.toLowerCase()))
+                    .map(a => (
+                      <tr key={a._id} style={{ background: addToFolderSelected.has(a._id) ? theme.colors.primary + "08" : "transparent" }}>
+                        <td style={styles.td}>
+                          <input
+                            type="checkbox"
+                            checked={addToFolderSelected.has(a._id)}
+                            onChange={() => {
+                              const next = new Set(addToFolderSelected);
+                              if (next.has(a._id)) next.delete(a._id);
+                              else next.add(a._id);
+                              setAddToFolderSelected(next);
+                            }}
+                            style={{ cursor: "pointer" }}
+                          />
+                        </td>
+                        <td style={styles.td}>
+                          <div style={{ fontWeight: 600 }}>{a.title}</div>
+                          <div style={{ fontSize: 12, color: theme.colors.textSecondary }}>{a.subject}</div>
+                        </td>
+                        <td style={styles.td}>
+                          <div style={{ fontSize: 12, padding: "2px 6px", background: theme.colors.bg, borderRadius: 4, display: "inline-block" }}>
+                            {a.folderPath ? `📁 ${a.folderPath}` : "🏠 Home"}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+              {assessments.filter(a => a.folderPath !== currentPath).length === 0 && (
+                <div style={{ padding: 20, textAlign: "center", color: theme.colors.textSecondary }}>
+                  No other assessments found to add.
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: "flex", gap: 12, justifyContent: "flex-end", alignItems: "center" }}>
+              <div style={{ marginRight: "auto", fontSize: 13, color: theme.colors.textSecondary }}>
+                {addToFolderSelected.size} selected
+              </div>
+              <button
+                style={btnStyle("ghost")}
+                onClick={() => {
+                  setShowAddToFolder(false);
+                  setAddToFolderSelected(new Set());
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                style={btnStyle("primary")}
+                disabled={addToFolderSelected.size === 0 || isBulkMoving}
+                onClick={addAssessmentsToFolder}
+              >
+                {isBulkMoving ? "Moving..." : "Move Selection Here"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
