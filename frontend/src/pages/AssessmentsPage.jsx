@@ -132,6 +132,7 @@ export default function AssessmentsPage() {
   const [markingFile, setMarkingFile] = useState(null);
   const [title, setTitle] = useState("");
   const [subject, setSubject] = useState("");
+  const [folder, setFolder] = useState("");
   const [importModel, setImportModel] = useState("gpt5"); // "regex" | "gpt5" | "finetuned"
 
   const [status, setStatus] = useState("");
@@ -246,6 +247,7 @@ export default function AssessmentsPage() {
         markingFile,
         title,
         subject,
+        folder: folder.trim() || undefined,
         classroomId: selectedClassroom?._id,
         importModel,
       });
@@ -314,7 +316,7 @@ export default function AssessmentsPage() {
 
           {tab === "pdf" ? (
             <div>
-              <div style={styles.row2}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16 }}>
                 <div>
                   <label style={{ fontSize: 12, fontWeight: 700, marginBottom: 4, display: 'block' }}>Assessment title</label>
                   <input style={styles.input} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g., Year 10 Maths – Algebra Test 1" />
@@ -322,6 +324,21 @@ export default function AssessmentsPage() {
                 <div>
                   <label style={{ fontSize: 12, fontWeight: 700, marginBottom: 4, display: 'block' }}>Subject</label>
                   <input style={styles.input} value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="e.g., Maths" />
+                </div>
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 700, marginBottom: 4, display: 'block' }}>Folder (optional)</label>
+                  <input
+                    style={styles.input}
+                    value={folder}
+                    onChange={(e) => setFolder(e.target.value)}
+                    placeholder="e.g., Term 1"
+                    list="folder-suggestions"
+                  />
+                  <datalist id="folder-suggestions">
+                    {folders.map((f) => (
+                      <option key={f} value={f} />
+                    ))}
+                  </datalist>
                 </div>
               </div>
 

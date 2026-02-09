@@ -64,7 +64,7 @@ router.post(
   ]),
   async (req, res) => {
     try {
-      const { title, subject, classroomId, importModel } = req.body;
+      const { title, subject, classroomId, importModel, folder } = req.body;
       const paperFile = req.files?.paper?.[0];
       const markingFile = req.files?.marking?.[0];
 
@@ -104,6 +104,7 @@ router.post(
         classroomId,
         title: parsed.title || title || "Imported exam",
         subject: parsed.subject || subject,
+        folder: folder || "",
         questions: parsed.questions,
       });
 
@@ -138,7 +139,7 @@ router.get("/", async (req, res) => {
   }
   const assessments = await Assessment.find(query)
     .sort({ createdAt: -1 })
-    .select("title subject date");
+    .select("title subject date folder questions createdAt updatedAt");
   res.json(assessments);
 });
 
