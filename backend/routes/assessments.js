@@ -138,10 +138,54 @@ router.get("/", async (req, res) => {
   if (req.query.classroomId) {
     query.classroomId = req.query.classroomId;
   }
-  const assessments = await Assessment.find(query)
+  // Exclude deleted items by default
+  const assessments = await Assessment.find({ ...query, deletedAt: { $exists: false } })
     .sort({ createdAt: -1 })
     .select("title subject date folderPath questions createdAt updatedAt");
   res.json(assessments);
+});
+
+/**
+ * GET /assessments/trash
+ * List deleted assessments
+ */
+router.get("/trash", async (req, res) => {
+  try {
+    const query = { teacherId: req.teacherId, deletedAt: { $exists: true } };
+    if (req.query.classroomId) {
+      query.classroomId = req.query.classroomId;
+    }
+    const assessments = await Assessment.find(query)
+      .sort({ deletedAt: -1 })
+      .select("title subject date folderPath questions deletedAt expireAt");
+    res.json(assessments);
+  } catch (err) {
+    console.error("Error fetching trash:", err);
+    res.status(500).json({ error: "Failed to fetch trash" });
+  }
+});
+
+/**
+ * POST /assessments/restore/:id
+ * Restore assessment (undelete)
+ */
+router.post("/restore/:id", async (req, res) => {
+  try {
+    const assessment = await Assessment.findOne({
+      _id: req.params.id,
+      teacherId: req.teacherId,
+    });
+    if (!assessment) return res.status(404).json({ error: "Assessment not found" });
+
+    assessment.deletedAt = undefined;
+    assessment.expireAt = undefined;
+    await assessment.save();
+
+    res.json(assessment);
+  } catch (err) {
+    console.error("Error restoring assessment:", err);
+    res.status(500).json({ error: "Failed to restore assessment" });
+  }
 });
 
 

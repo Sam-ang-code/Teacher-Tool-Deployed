@@ -963,7 +963,7 @@ export default function AssessmentsPage() {
             </h3>
           )}
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
             {/* Render Folders (Normal or Trash) - Trash Card removed as it is now in breadcrumb */}
             {(isTrashMode ? trashFolders : subfolders).map((f) => {
               const name = isTrashMode ? f.name : f; // Trash has objects, normal has strings

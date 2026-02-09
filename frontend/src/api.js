@@ -280,6 +280,33 @@ export const api = {
       })
     ).data,
 
+  // TRASH
+  listTrash: async (classroomId) =>
+    (
+      await axios.get(`${BASE}/assessments/trash`, {
+        headers: authHeaders(),
+        params: { classroomId },
+      })
+    ).data,
+
+  getFolderTrash: async (classroomId) =>
+    (
+      await axios.get(`${BASE}/folders/trash`, {
+        headers: authHeaders(),
+        params: { classroomId },
+      })
+    ).data,
+
+  restoreAssessment: async (id) =>
+    (
+      await axios.post(`${BASE}/assessments/restore/${id}`, {}, { headers: authHeaders() })
+    ).data,
+
+  restoreFolder: async (id) =>
+    (
+      await axios.post(`${BASE}/folders/restore/${id}`, {}, { headers: authHeaders() })
+    ).data,
+
   submitBlockGameScore: async (name, score) =>
     (
       await axios.post(
