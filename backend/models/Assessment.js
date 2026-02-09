@@ -75,8 +75,9 @@ const AssessmentSchema = new mongoose.Schema(
     subject: { type: String },
     date: { type: Date },
 
-    // Folder/category for organization
-    folder: { type: String, trim: true, default: "" },
+    // Folder path for file-explorer-like organization
+    // Empty string = root, or path like "/Term 1/Week 2"
+    folderPath: { type: String, trim: true, default: "" },
 
     // Glossary for EALD students (key terms with definitions)
     glossary: [

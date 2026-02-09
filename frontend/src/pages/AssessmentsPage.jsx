@@ -132,7 +132,6 @@ export default function AssessmentsPage() {
   const [markingFile, setMarkingFile] = useState(null);
   const [title, setTitle] = useState("");
   const [subject, setSubject] = useState("");
-  const [folder, setFolder] = useState("");
   const [importModel, setImportModel] = useState("gpt5"); // "regex" | "gpt5" | "finetuned"
 
   const [status, setStatus] = useState("");
@@ -141,8 +140,27 @@ export default function AssessmentsPage() {
 
   const { selectedClassroom } = useClassroom();
 
-  // Folder filter
-  const [folderFilter, setFolderFilter] = useState("");
+  // Terms for dropdown
+  const [terms, setTerms] = useState([]);
+  const [termId, setTermId] = useState("");
+
+  // Fetch terms when classroom changes
+  useEffect(() => {
+    async function fetchTerms() {
+      if (!selectedClassroom?._id) {
+        setTerms([]);
+        return;
+      }
+      try {
+        const data = await api.getTerms(selectedClassroom._id);
+        setTerms(data || []);
+      } catch (err) {
+        console.error("Failed to fetch terms:", err);
+        setTerms([]);
+      }
+    }
+    fetchTerms();
+  }, [selectedClassroom]);
 
   async function refreshList() {
     setLoadingList(true);
@@ -162,23 +180,76 @@ export default function AssessmentsPage() {
     if (selectedClassroom) refreshList();
   }, [selectedClassroom]);
 
-  // Extract unique folders for filter dropdown
-  const folders = useMemo(() => {
+  // File explorer: current path (empty = root)
+  const [currentPath, setCurrentPath] = useState("");
+  const [newFolderName, setNewFolderName] = useState("");
+  const [showNewFolder, setShowNewFolder] = useState(false);
+
+  // Extract subfolders at current path
+  const subfolders = useMemo(() => {
     const set = new Set();
     (assessments || []).forEach((a) => {
-      if (a.folder && a.folder.trim()) set.add(a.folder.trim());
+      const path = a.folderPath || "";
+      // If path starts with currentPath, extract the next level folder
+      if (path.startsWith(currentPath)) {
+        const rest = path.slice(currentPath.length);
+        const parts = rest.split("/").filter(Boolean);
+        if (parts.length > 0) {
+          set.add(parts[0]);
+        }
+      }
     });
     return Array.from(set).sort();
-  }, [assessments]);
+  }, [assessments, currentPath]);
 
-  const listSorted = useMemo(() => {
+  // Get assessments at exactly this path (not in subfolders)
+  const assessmentsAtPath = useMemo(() => {
     let arr = Array.isArray(assessments) ? [...assessments] : [];
-    // Filter by folder
-    if (folderFilter) {
-      arr = arr.filter((a) => a.folder === folderFilter);
-    }
+    arr = arr.filter((a) => (a.folderPath || "") === currentPath);
     return arr.sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0));
-  }, [assessments, folderFilter]);
+  }, [assessments, currentPath]);
+
+  // Breadcrumb parts
+  const breadcrumbParts = useMemo(() => {
+    const parts = currentPath.split("/").filter(Boolean);
+    return parts;
+  }, [currentPath]);
+
+  // Navigate into a folder
+  function navigateToFolder(folderName) {
+    setCurrentPath(currentPath ? `${currentPath}/${folderName}` : folderName);
+  }
+
+  // Navigate to a breadcrumb
+  function navigateToBreadcrumb(index) {
+    if (index === -1) {
+      setCurrentPath("");
+    } else {
+      const parts = currentPath.split("/").filter(Boolean);
+      setCurrentPath(parts.slice(0, index + 1).join("/"));
+    }
+  }
+
+  // Create new folder
+  function createFolder() {
+    if (!newFolderName.trim()) return;
+    // Folders are virtual - we just need an assessment with this path
+    // For now, close the prompt - the folder will appear when an assessment is added there
+    setShowNewFolder(false);
+    setNewFolderName("");
+    // Navigate to the new folder
+    navigateToFolder(newFolderName.trim());
+  }
+
+  // Move assessment to folder
+  async function moveAssessment(assessmentId, targetPath) {
+    try {
+      await api.updateAssessment(assessmentId, { folderPath: targetPath });
+      await refreshList();
+    } catch (err) {
+      console.error("Failed to move assessment:", err);
+    }
+  }
 
   function resetCreateState() {
     setStatus("");
@@ -247,7 +318,8 @@ export default function AssessmentsPage() {
         markingFile,
         title,
         subject,
-        folder: folder.trim() || undefined,
+        folder: currentPath, // Use current path as folder
+        termId: termId || undefined,
         classroomId: selectedClassroom?._id,
         importModel,
       });
@@ -273,26 +345,9 @@ export default function AssessmentsPage() {
         </div>
 
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-          {folders.length > 0 && (
-            <select
-              value={folderFilter}
-              onChange={(e) => setFolderFilter(e.target.value)}
-              style={{
-                padding: "8px 12px",
-                fontSize: 13,
-                border: `1px solid ${theme.colors.border}`,
-                borderRadius: 6,
-                background: theme.colors.surface,
-                color: theme.colors.text,
-                cursor: "pointer",
-              }}
-            >
-              <option value="">All Folders</option>
-              {folders.map((f) => (
-                <option key={f} value={f}>{f}</option>
-              ))}
-            </select>
-          )}
+          <button style={btnStyle("ghost")} onClick={() => setShowNewFolder(true)}>
+            + New Folder
+          </button>
           <button style={btnStyle("ghost")} onClick={() => setShowCreate((s) => !s)}>
             {showCreate ? "Cancel" : "+ Create Assessment"}
           </button>
@@ -301,6 +356,63 @@ export default function AssessmentsPage() {
           </button>
         </div>
       </div>
+
+      {/* Breadcrumb Navigation */}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
+        <button
+          onClick={() => navigateToBreadcrumb(-1)}
+          style={{
+            background: currentPath === "" ? theme.colors.primary + "15" : "transparent",
+            border: `1px solid ${currentPath === "" ? theme.colors.primary : theme.colors.border}`,
+            color: currentPath === "" ? theme.colors.primary : theme.colors.text,
+            padding: "6px 12px",
+            borderRadius: 6,
+            cursor: "pointer",
+            fontWeight: 600,
+            fontSize: 13,
+          }}
+        >
+          🏠 Home
+        </button>
+        {breadcrumbParts.map((part, idx) => (
+          <React.Fragment key={idx}>
+            <span style={{ color: theme.colors.textSecondary }}>/</span>
+            <button
+              onClick={() => navigateToBreadcrumb(idx)}
+              style={{
+                background: idx === breadcrumbParts.length - 1 ? theme.colors.primary + "15" : "transparent",
+                border: `1px solid ${idx === breadcrumbParts.length - 1 ? theme.colors.primary : theme.colors.border}`,
+                color: idx === breadcrumbParts.length - 1 ? theme.colors.primary : theme.colors.text,
+                padding: "6px 12px",
+                borderRadius: 6,
+                cursor: "pointer",
+                fontWeight: 600,
+                fontSize: 13,
+              }}
+            >
+              📁 {part}
+            </button>
+          </React.Fragment>
+        ))}
+      </div>
+
+      {/* New folder prompt */}
+      {showNewFolder && (
+        <div style={{ display: "flex", gap: 12, marginBottom: 16, alignItems: "center", padding: 12, background: theme.colors.blueSoft, borderRadius: 8 }}>
+          <span style={{ fontWeight: 600 }}>New folder name:</span>
+          <input
+            type="text"
+            value={newFolderName}
+            onChange={(e) => setNewFolderName(e.target.value)}
+            placeholder="e.g., Term 1"
+            style={{ ...styles.input, maxWidth: 200 }}
+            autoFocus
+            onKeyDown={(e) => { if (e.key === "Enter") createFolder(); }}
+          />
+          <button style={btnStyle("primary")} onClick={createFolder}>Create & Go</button>
+          <button style={btnStyle("ghost")} onClick={() => setShowNewFolder(false)}>Cancel</button>
+        </div>
+      )}
 
       {showCreate && (
         <div style={styles.panel}>
@@ -316,7 +428,7 @@ export default function AssessmentsPage() {
 
           {tab === "pdf" ? (
             <div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16 }}>
+              <div style={styles.row2}>
                 <div>
                   <label style={{ fontSize: 12, fontWeight: 700, marginBottom: 4, display: 'block' }}>Assessment title</label>
                   <input style={styles.input} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g., Year 10 Maths – Algebra Test 1" />
@@ -325,21 +437,35 @@ export default function AssessmentsPage() {
                   <label style={{ fontSize: 12, fontWeight: 700, marginBottom: 4, display: 'block' }}>Subject</label>
                   <input style={styles.input} value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="e.g., Maths" />
                 </div>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 700, marginBottom: 4, display: 'block' }}>Folder (optional)</label>
-                  <input
-                    style={styles.input}
-                    value={folder}
-                    onChange={(e) => setFolder(e.target.value)}
-                    placeholder="e.g., Term 1"
-                    list="folder-suggestions"
-                  />
-                  <datalist id="folder-suggestions">
-                    {folders.map((f) => (
-                      <option key={f} value={f} />
+              </div>
+
+              {/* Show current folder location */}
+              <div style={{ marginTop: 12, padding: 10, background: theme.colors.blueSoft, borderRadius: 6, fontSize: 13 }}>
+                📁 <strong>Saving to:</strong>{" "}
+                <span style={{ color: theme.colors.primary }}>{currentPath || "Home (root)"}</span>
+              </div>
+
+              {/* Term selector row */}
+              <div style={{ marginTop: 16 }}>
+                <label style={{ fontSize: 12, fontWeight: 700, marginBottom: 4, display: 'block' }}>Term (optional)</label>
+                {terms.length > 0 ? (
+                  <select
+                    value={termId}
+                    onChange={(e) => setTermId(e.target.value)}
+                    style={{ ...styles.input, cursor: "pointer", maxWidth: 300 }}
+                  >
+                    <option value="">No term selected</option>
+                    {terms.map((t) => (
+                      <option key={t._id} value={t._id}>
+                        {t.name} {t.isActive ? "(Current)" : ""}
+                      </option>
                     ))}
-                  </datalist>
-                </div>
+                  </select>
+                ) : (
+                  <div style={{ fontSize: 13, color: theme.colors.textSecondary, fontStyle: "italic" }}>
+                    No terms set up yet. Assessments will not be assigned to a term.
+                  </div>
+                )}
               </div>
 
               <div style={{ ...styles.row2, marginTop: 16 }}>
@@ -454,43 +580,95 @@ export default function AssessmentsPage() {
       {err && <p style={{ color: theme.colors.error, marginTop: 12 }}>{err}</p>}
 
       <div style={{ marginTop: 24 }}>
-        {listSorted.length === 0 ? (
-          <div style={{ padding: 40, textAlign: "center", border: `2px dashed ${theme.colors.border}`, borderRadius: 16, color: theme.colors.textSecondary }}>
-            <h3>No assessments yet</h3>
-            <p>Use the <strong>+ Create Assessment</strong> button to import one.</p>
-          </div>
-        ) : (
-          <div style={styles.tableCard}>
-            <table style={styles.table}>
-              <thead>
-                <tr>
-                  <th style={styles.th}>Title</th>
-                  <th style={styles.th}>Subject</th>
-                  <th style={styles.th}>Questions</th>
-                  <th style={styles.th}>Last Updated</th>
-                  <th style={{ ...styles.th, textAlign: "right" }}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {listSorted.map((a) => (
-                  <tr key={a._id}>
-                    <td style={styles.td}>
-                      <div style={{ fontWeight: 600, color: theme.colors.text }}>{a.title || "Untitled"}</div>
-                    </td>
-                    <td style={styles.td}>{a.subject || "–"}</td>
-                    <td style={styles.td}>{Array.isArray(a.questions) ? a.questions.length : "–"}</td>
-                    <td style={styles.td}>{safeDate(a.updatedAt || a.createdAt || a.date)}</td>
-                    <td style={{ ...styles.td, textAlign: "right" }}>
-                      <Link to={`/assessments/${a._id}`} style={{ fontWeight: 600, color: theme.colors.primary, textDecoration: "none" }}>
-                        Open
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {/* Folder Cards Grid */}
+        {subfolders.length > 0 && (
+          <div style={{ marginBottom: 24 }}>
+            <h3 style={{ fontSize: 14, fontWeight: 600, color: theme.colors.textSecondary, marginBottom: 12, textTransform: "uppercase" }}>
+              Folders ({subfolders.length})
+            </h3>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12 }}>
+              {subfolders.map((folderName) => (
+                <div
+                  key={folderName}
+                  onClick={() => navigateToFolder(folderName)}
+                  style={{
+                    padding: 16,
+                    border: `1px solid ${theme.colors.border}`,
+                    borderRadius: 12,
+                    background: theme.colors.surface,
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 12,
+                    transition: "all 0.2s",
+                    boxShadow: theme.shadows.card,
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.transform = "translateY(-2px)";
+                    e.currentTarget.style.boxShadow = "0 4px 12px rgba(0,0,0,0.1)";
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.transform = "translateY(0)";
+                    e.currentTarget.style.boxShadow = theme.shadows.card;
+                  }}
+                >
+                  <span style={{ fontSize: 28 }}>📁</span>
+                  <div>
+                    <div style={{ fontWeight: 600, color: theme.colors.text }}>{folderName}</div>
+                    <div style={{ fontSize: 12, color: theme.colors.textSecondary }}>Folder</div>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
+
+        {/* Assessments in current folder */}
+        <div>
+          {assessmentsAtPath.length > 0 && (
+            <h3 style={{ fontSize: 14, fontWeight: 600, color: theme.colors.textSecondary, marginBottom: 12, textTransform: "uppercase" }}>
+              Assessments ({assessmentsAtPath.length})
+            </h3>
+          )}
+
+          {subfolders.length === 0 && assessmentsAtPath.length === 0 ? (
+            <div style={{ padding: 40, textAlign: "center", border: `2px dashed ${theme.colors.border}`, borderRadius: 16, color: theme.colors.textSecondary }}>
+              <h3>📂 Empty folder</h3>
+              <p>Use <strong>+ New Folder</strong> to create a subfolder or <strong>+ Create Assessment</strong> to add an assessment here.</p>
+            </div>
+          ) : assessmentsAtPath.length > 0 && (
+            <div style={styles.tableCard}>
+              <table style={styles.table}>
+                <thead>
+                  <tr>
+                    <th style={styles.th}>Title</th>
+                    <th style={styles.th}>Subject</th>
+                    <th style={styles.th}>Questions</th>
+                    <th style={styles.th}>Last Updated</th>
+                    <th style={{ ...styles.th, textAlign: "right" }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {assessmentsAtPath.map((a) => (
+                    <tr key={a._id}>
+                      <td style={styles.td}>
+                        <div style={{ fontWeight: 600, color: theme.colors.text }}>{a.title || "Untitled"}</div>
+                      </td>
+                      <td style={styles.td}>{a.subject || "–"}</td>
+                      <td style={styles.td}>{Array.isArray(a.questions) ? a.questions.length : "–"}</td>
+                      <td style={styles.td}>{safeDate(a.updatedAt || a.createdAt || a.date)}</td>
+                      <td style={{ ...styles.td, textAlign: "right" }}>
+                        <Link to={`/assessments/${a._id}`} style={{ fontWeight: 600, color: theme.colors.primary, textDecoration: "none" }}>
+                          Open
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

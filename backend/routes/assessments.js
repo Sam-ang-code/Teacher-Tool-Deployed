@@ -64,7 +64,7 @@ router.post(
   ]),
   async (req, res) => {
     try {
-      const { title, subject, classroomId, importModel, folder } = req.body;
+      const { title, subject, classroomId, importModel, folder, termId } = req.body;
       const paperFile = req.files?.paper?.[0];
       const markingFile = req.files?.marking?.[0];
 
@@ -102,9 +102,10 @@ router.post(
       const assessment = await Assessment.create({
         teacherId: req.teacherId,
         classroomId,
+        termId: termId || undefined,
         title: parsed.title || title || "Imported exam",
         subject: parsed.subject || subject,
-        folder: folder || "",
+        folderPath: folder || "",
         questions: parsed.questions,
       });
 
@@ -139,7 +140,7 @@ router.get("/", async (req, res) => {
   }
   const assessments = await Assessment.find(query)
     .sort({ createdAt: -1 })
-    .select("title subject date folder questions createdAt updatedAt");
+    .select("title subject date folderPath questions createdAt updatedAt");
   res.json(assessments);
 });
 
@@ -165,7 +166,7 @@ router.get("/:id", async (req, res) => {
 // update (PATCH)
 router.patch("/:id", async (req, res) => {
   try {
-    const { title, subject, questions } = req.body;
+    const { title, subject, questions, folderPath } = req.body;
 
     const assessment = await Assessment.findOne({
       _id: req.params.id,
@@ -176,6 +177,7 @@ router.patch("/:id", async (req, res) => {
 
     if (typeof title === "string") assessment.title = title;
     if (typeof subject === "string") assessment.subject = subject;
+    if (typeof folderPath === "string") assessment.folderPath = folderPath;
 
     if (Array.isArray(questions)) {
       // Normalize + harden against UI sending "MCQ"/"Short"/etc
