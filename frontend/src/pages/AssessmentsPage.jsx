@@ -173,7 +173,7 @@ export default function AssessmentsPage() {
     try {
       if (isTrashMode) {
         const [aList, fList] = await Promise.all([
-          api.listTrash({ classroomId: selectedClassroom?._id }),
+          api.listTrash(selectedClassroom?._id),
           api.getFolderTrash(selectedClassroom?._id)
         ]);
         setTrashAssessments(Array.isArray(aList) ? aList : []);
