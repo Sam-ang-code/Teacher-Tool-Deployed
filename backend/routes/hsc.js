@@ -5,6 +5,7 @@ import { fileURLToPath } from "url";
 import fs from "fs/promises";
 import { spawn } from "child_process";
 import { requireAuth } from "./middleware.js";
+import { assertPdf } from "../utils/validatePdf.js";
 
 const router = express.Router();
 router.use(requireAuth);
@@ -75,6 +76,10 @@ router.post(
       const examPdfPath = path.join(TMP_DIR, "exam.pdf");
       await fs.writeFile(mgPdfPath, mg.buffer);
       await fs.writeFile(examPdfPath, exam.buffer);
+
+      // Validate files are actual PDFs (magic bytes)
+      assertPdf(mg.buffer);
+      assertPdf(exam.buffer);
 
       // Output JSON paths
       const mgJsonPath = path.join(TMP_DIR, "mg.json");

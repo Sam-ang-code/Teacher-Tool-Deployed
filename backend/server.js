@@ -1,5 +1,7 @@
 // backend/server.js
-console.log("🚀 Starting server initialization...");
+import pino from "pino";
+const bootLogger = pino({ level: "info" });
+bootLogger.info("Starting server initialization...");
 
 import express from "express";
 import mongoose from "mongoose";

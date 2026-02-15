@@ -6,6 +6,7 @@ import multer from "multer";
 import Assessment from "../models/Assessment.js";
 import Submission from "../models/Submission.js";
 import { fastImportPdf } from "../ai/fastImport.js";
+import { assertPdf } from "../utils/validatePdf.js";
 
 
 
@@ -85,9 +86,25 @@ router.post(
       // Read PDFs as buffers for vision processing
       const paperBuf = await fs.readFile(paperFile.path);
 
+      // Validate file is actually a PDF (magic bytes)
+      try {
+        assertPdf(paperBuf);
+      } catch (e) {
+        await fs.unlink(paperFile.path).catch(() => { });
+        if (markingFile) await fs.unlink(markingFile.path).catch(() => { });
+        return res.status(400).json({ error: e.message });
+      }
+
       let markingBuf = null;
       if (markingFile) {
         markingBuf = await fs.readFile(markingFile.path);
+        try {
+          assertPdf(markingBuf);
+        } catch (e) {
+          await fs.unlink(paperFile.path).catch(() => { });
+          await fs.unlink(markingFile.path).catch(() => { });
+          return res.status(400).json({ error: "Marking guide: " + e.message });
+        }
       }
 
       // Validate importModel option

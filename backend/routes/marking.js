@@ -7,6 +7,7 @@ import Assessment from "../models/Assessment.js";
 import Student from "../models/Student.js";
 import Submission from "../models/Submission.js";
 import { requireAuth } from "./middleware.js";
+import { assertPdf } from "../utils/validatePdf.js";
 
 // File handling deps
 import fs from "fs/promises";
@@ -98,6 +99,15 @@ router.post(
 
       // Read PDF and extract answers using Vision AI
       const buf = await fs.readFile(filePath);
+
+      // Validate file is actually a PDF (magic bytes)
+      try {
+        assertPdf(buf);
+      } catch (e) {
+        await fs.unlink(filePath).catch(() => { });
+        return res.status(400).json({ error: e.message });
+      }
+
       const result = await extractStudentAnswers(buf, assessment);
 
       // Cleanup temp upload

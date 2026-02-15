@@ -2,6 +2,7 @@ import express from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import Teacher from "../models/Teacher.js";
+import logger, { securityEvent } from "../utils/logger.js";
 
 const router = express.Router();
 
@@ -34,12 +35,19 @@ router.post("/login", async (req, res) => {
   try {
     const { email, password } = req.body;
     const teacher = await Teacher.findOne({ email });
-    if (!teacher) return res.status(401).json({ error: "Invalid credentials" });
+    if (!teacher) {
+      securityEvent("LOGIN_FAILED", { email, reason: "unknown_email", ip: req.ip });
+      return res.status(401).json({ error: "Invalid credentials" });
+    }
 
     const ok = await bcrypt.compare(password, teacher.passwordHash);
-    if (!ok) return res.status(401).json({ error: "Invalid credentials" });
+    if (!ok) {
+      securityEvent("LOGIN_FAILED", { email, reason: "wrong_password", ip: req.ip });
+      return res.status(401).json({ error: "Invalid credentials" });
+    }
 
     const token = jwt.sign({ id: teacher._id }, process.env.JWT_SECRET, { expiresIn: "7d" });
+    logger.info({ email, teacherId: teacher._id.toString() }, "Login successful");
     res.json({ token, name: teacher.name });
   } catch (err) {
     console.error(err);

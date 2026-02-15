@@ -1,8 +1,10 @@
 import jwt from "jsonwebtoken";
+import { securityEvent } from "../utils/logger.js";
 
 export function requireAuth(req, res, next) {
   const header = req.headers.authorization; // e.g. "Bearer <token>"
   if (!header) {
+    securityEvent("AUTH_NO_TOKEN", { path: req.path, ip: req.ip });
     return res.status(401).json({ error: "No token provided" });
   }
 
@@ -13,7 +15,7 @@ export function requireAuth(req, res, next) {
     req.teacherId = payload.id;
     next();
   } catch (err) {
-    console.error("JWT error:", err.message);
+    securityEvent("AUTH_INVALID_TOKEN", { path: req.path, ip: req.ip, reason: err.message });
     return res.status(401).json({ error: "Invalid or expired token" });
   }
 }
