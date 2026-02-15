@@ -13,7 +13,17 @@ import { fastImportPdf } from "../ai/fastImport.js";
 import { requireAuth } from "./middleware.js";
 
 const router = express.Router();
-const upload = multer({ dest: "uploads/" });
+const upload = multer({
+  dest: "uploads/",
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB per file
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype === "application/pdf") {
+      cb(null, true);
+    } else {
+      cb(new Error("Only PDF files are allowed"), false);
+    }
+  },
+});
 
 // Protect all routes
 router.use(requireAuth);

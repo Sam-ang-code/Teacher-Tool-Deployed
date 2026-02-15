@@ -7,6 +7,11 @@ import { requireAuth } from "./middleware.js";
 const router = express.Router();
 router.use(requireAuth);
 
+// Escape special regex characters in user-supplied strings
+function escapeRegex(str) {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 /**
  * GET /folders?classroomId=xxx
  * Returns all folders for a classroom (excluding deleted)
@@ -116,15 +121,16 @@ router.patch("/:id", async (req, res) => {
 
             // CASCADE UPDATE SUBFOLDERS
             // Regex to match anything starting with oldPath/
+            const escapedOldPath = escapeRegex(oldPath);
             const subfolders = await Folder.find({
                 teacherId: req.teacherId,
                 classroomId: folder.classroomId,
-                path: { $regex: `^${oldPath}/` }
+                path: { $regex: `^${escapedOldPath}/` }
             });
 
             for (const sub of subfolders) {
                 // Replace prefix
-                const newSubPath = sub.path.replace(new RegExp(`^${oldPath}`), path);
+                const newSubPath = sub.path.replace(new RegExp(`^${escapedOldPath}`), path);
                 sub.path = newSubPath;
                 await sub.save();
             }
@@ -133,14 +139,14 @@ router.patch("/:id", async (req, res) => {
             const assessments = await Assessment.find({
                 teacherId: req.teacherId,
                 classroomId: folder.classroomId,
-                folderPath: { $regex: `^${oldPath}(/|$)` } // match oldPath or oldPath/child
+                folderPath: { $regex: `^${escapedOldPath}(/|$)` } // match oldPath or oldPath/child
             });
 
             for (const ass of assessments) {
                 if (ass.folderPath === oldPath) {
                     ass.folderPath = path;
                 } else if (ass.folderPath.startsWith(oldPath + "/")) {
-                    ass.folderPath = ass.folderPath.replace(new RegExp(`^${oldPath}`), path);
+                    ass.folderPath = ass.folderPath.replace(new RegExp(`^${escapedOldPath}`), path);
                 }
                 await ass.save();
             }
@@ -186,7 +192,7 @@ router.delete("/:id", async (req, res) => {
             {
                 teacherId: req.teacherId,
                 classroomId: folder.classroomId,
-                path: { $regex: `^${folder.path}/` },
+                path: { $regex: `^${escapeRegex(folder.path)}/` },
                 deletedAt: { $exists: false }
             },
             {
@@ -201,7 +207,7 @@ router.delete("/:id", async (req, res) => {
             {
                 teacherId: req.teacherId,
                 classroomId: folder.classroomId,
-                folderPath: { $regex: `^${folder.path}(/|$)` }, // Match exact path or subpaths
+                folderPath: { $regex: `^${escapeRegex(folder.path)}(/|$)` }, // Match exact path or subpaths
                 deletedAt: { $exists: false }
             },
             {
@@ -246,7 +252,7 @@ router.post("/restore/:id", async (req, res) => {
             {
                 teacherId: req.teacherId,
                 classroomId: folder.classroomId,
-                folderPath: { $regex: `^${folder.path}(/|$)` },
+                folderPath: { $regex: `^${escapeRegex(folder.path)}(/|$)` },
                 // Only restore if they are currently deleted? Yes.
                 deletedAt: { $exists: true }
                 // Potential issue: This might restore items deleted individually BEFORE the folder delete.
@@ -262,7 +268,7 @@ router.post("/restore/:id", async (req, res) => {
             {
                 teacherId: req.teacherId,
                 classroomId: folder.classroomId,
-                path: { $regex: `^${folder.path}/` },
+                path: { $regex: `^${escapeRegex(folder.path)}/` },
                 deletedAt: { $exists: true }
             },
             {

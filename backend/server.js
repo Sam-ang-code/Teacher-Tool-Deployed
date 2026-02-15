@@ -4,6 +4,9 @@ console.log("🚀 Starting server initialization...");
 import express from "express";
 import mongoose from "mongoose";
 import cors from "cors";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
+import mongoSanitize from "express-mongo-sanitize";
 import dotenv from "dotenv";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -53,11 +56,35 @@ dotenv.config();
 console.log("✅ dotenv configured");
 
 const app = express();
+app.set("trust proxy", 1); // Trust Cloud Run's load balancer for real client IPs
 let mongoConnected = false;
 
 // Middleware
-app.use(cors());
-app.use(express.json());
+// Security headers
+app.use(helmet());
+
+// CORS — restrict to known origins (set ALLOWED_ORIGINS in env, comma-separated)
+const allowedOrigins = process.env.ALLOWED_ORIGINS
+  ? process.env.ALLOWED_ORIGINS.split(",").map(o => o.trim())
+  : ["http://localhost:5173", "http://localhost:3000"];
+
+app.use(cors({
+  origin: (origin, callback) => {
+    // Allow requests with no origin (mobile apps, curl, server-to-server)
+    if (!origin || allowedOrigins.includes(origin)) {
+      callback(null, true);
+    } else {
+      callback(new Error("Not allowed by CORS"));
+    }
+  },
+  credentials: true,
+}));
+
+// Body parsing with size limit
+app.use(express.json({ limit: "2mb" }));
+
+// Sanitize user input against NoSQL injection ($gt, $ne, etc.)
+app.use(mongoSanitize());
 console.log("✅ Middleware configured");
 
 // Health check endpoint for Cloud Run
@@ -69,12 +96,29 @@ app.get("/health", (req, res) => {
   });
 });
 
+// Rate limiters
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 20, // 20 attempts per window
+  message: { error: "Too many attempts, please try again later" },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const aiLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 30, // 30 requests per minute
+  message: { error: "Too many requests, please slow down" },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 // ✅ API prefix (makes frontend BASE="/api" work in production)
-app.use("/api/auth", authRoutes);
+app.use("/api/auth", authLimiter, authRoutes);
 app.use("/api/students", studentRoutes);
 app.use("/api/notes", noteRoutes);
-app.use("/api/marking", markingRoutes);
-app.use("/api/reports", reportRoutes);
+app.use("/api/marking", aiLimiter, markingRoutes);
+app.use("/api/reports", aiLimiter, reportRoutes);
 app.use("/api/assessments", assessmentRoutes);
 app.use("/api/submissions", submissionsRouter);
 app.use("/api/blockgame", blockGameRoutes);

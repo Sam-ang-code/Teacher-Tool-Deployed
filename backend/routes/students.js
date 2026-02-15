@@ -9,12 +9,17 @@ router.use(requireAuth);
 
 // list students
 router.get("/", async (req, res) => {
-  const query = { teacherId: req.teacherId };
-  if (req.query.classroomId) {
-    query.classroomId = req.query.classroomId;
+  try {
+    const query = { teacherId: req.teacherId };
+    if (req.query.classroomId) {
+      query.classroomId = req.query.classroomId;
+    }
+    const students = await Student.find(query).sort({ name: 1 });
+    res.json(students);
+  } catch (err) {
+    console.error("Error fetching students:", err);
+    res.status(500).json({ error: "Failed to fetch students" });
   }
-  const students = await Student.find(query).sort({ name: 1 });
-  res.json(students);
 });
 
 // create

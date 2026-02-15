@@ -4,8 +4,10 @@ import path from "path";
 import { fileURLToPath } from "url";
 import fs from "fs/promises";
 import { spawn } from "child_process";
+import { requireAuth } from "./middleware.js";
 
 const router = express.Router();
+router.use(requireAuth);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -98,7 +100,8 @@ router.post(
 
       return res.json({ mgExtract, examExtract, rubric, examQuestions });
     } catch (e) {
-      return res.status(500).json({ error: String(e?.message || e) });
+      console.error("HSC parse error:", e);
+      return res.status(500).json({ error: "Failed to parse HSC documents" });
     }
   }
 );
