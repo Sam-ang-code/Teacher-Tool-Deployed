@@ -81,15 +81,14 @@ export default function LoginPage({ onLogin }) {
 
     try {
       if (isSignup) {
-        await api.signup(email, password, name);
-        alert("Account created. You can now log in.");
-        setIsSignup(false);
-        setLoading(false);
+        const res = await api.signup(email, password, name);
+        // Auto-login after signup
+        onLogin(res.data.token, res.data.refreshToken);
         return;
       }
 
       const res = await api.login(email, password);
-      onLogin(res.data.token);
+      onLogin(res.data.token, res.data.refreshToken);
     } catch (err) {
       setError(err.response?.data?.error || "Login failed");
       setLoading(false);

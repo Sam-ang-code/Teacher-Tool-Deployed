@@ -1,7 +1,8 @@
 // frontend/src/pages/ImportAssessmentPage.jsx
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { api } from "../api";
 import { useClassroom } from "../context/ClassroomContext";
+import { useTask } from "../context/TaskContext";
 import { theme, btnStyle } from "../theme";
 
 const styles = {
@@ -67,7 +68,26 @@ const styles = {
     background: theme.colors.success + "15",
     borderRadius: 8,
     color: "#0d5a28",
-  }
+  },
+  progressBar: {
+    marginTop: 16,
+    padding: 14,
+    borderRadius: 10,
+    background: theme.colors.muted,
+    border: `1px solid ${theme.colors.border}`,
+    display: "flex",
+    alignItems: "center",
+    gap: 12,
+  },
+  spinner: {
+    width: 18,
+    height: 18,
+    border: `3px solid ${theme.colors.border}`,
+    borderTopColor: theme.colors.primary,
+    borderRadius: 999,
+    animation: "bellSpin 0.8s linear infinite",
+    flexShrink: 0,
+  },
 };
 
 export default function ImportAssessmentPage() {
@@ -90,6 +110,24 @@ export default function ImportAssessmentPage() {
   const [createdAssessment, setCreatedAssessment] = useState(null);
 
   const { selectedClassroom } = useClassroom();
+  const { tasks, addTask, updateTask, completeTask, failTask, isRunning, getRunningTask } = useTask();
+
+  // Check if a PDF import is already running (even from a previous page visit)
+  const pdfImportRunning = tasks.some((t) => t.type === "pdf-import" && t.status === "running");
+  const pdfImportTask = tasks.find((t) => t.type === "pdf-import" && t.status === "running");
+
+  // Check for a recently completed PDF import task to show result
+  const recentCompleted = tasks.find(
+    (t) => t.type === "pdf-import" && t.status === "success" && !createdAssessment
+  );
+
+  useEffect(() => {
+    // If user returns to this page and a PDF import just completed, show the result
+    if (recentCompleted && recentCompleted.result) {
+      setCreatedAssessment(recentCompleted.result);
+      setStatus("Assessment imported from PDF successfully.");
+    }
+  }, [recentCompleted]);
 
   // ---- JSON IMPORT HANDLERS ----
 
@@ -164,6 +202,18 @@ export default function ImportAssessmentPage() {
       return setStatus("Please choose an exam paper PDF (required).");
     }
 
+    if (pdfImportRunning) {
+      return setStatus("A PDF import is already in progress. Please wait for it to finish.");
+    }
+
+    // Create background task
+    const taskTitle = title || paperFile.name || "PDF Import";
+    const taskId = addTask({
+      type: "pdf-import",
+      title: `Importing: ${taskTitle}`,
+      message: "Uploading PDFs and asking AI to build assessment...",
+    });
+
     setLoading(true);
     setStatus("Uploading PDFs and asking AI to build assessment...");
     setCreatedAssessment(null);
@@ -180,11 +230,18 @@ export default function ImportAssessmentPage() {
 
       setCreatedAssessment(res.data);
       setStatus("Assessment imported from PDF successfully.");
+      completeTask(taskId, {
+        result: res.data,
+        message: `Created "${res.data.title}" with ${res.data.questions?.length || 0} questions`,
+      });
     } catch (err) {
       console.error(err);
-      setStatus(
-        "Failed to import from PDF. Check backend logs and OpenAI/API key config."
-      );
+      const errorMsg = err.response?.data?.error || "Import failed. Check backend logs.";
+      setStatus(errorMsg);
+      failTask(taskId, {
+        error: errorMsg,
+        message: errorMsg,
+      });
     } finally {
       setLoading(false);
     }
@@ -336,15 +393,34 @@ export default function ImportAssessmentPage() {
               )}
             </div>
 
-            <button type="submit" disabled={loading} style={btnStyle("primary")}>
-              {loading ? "Importing..." : "Import from PDFs"}
+            <button
+              type="submit"
+              disabled={loading || pdfImportRunning}
+              style={btnStyle("primary")}
+            >
+              {pdfImportRunning ? "Import in progress..." : loading ? "Importing..." : "Import from PDFs"}
             </button>
           </form>
         </section>
       )}
 
+      {/* In-progress indicator (visible when background task is running) */}
+      {pdfImportRunning && pdfImportTask && (
+        <div style={styles.progressBar}>
+          <div style={styles.spinner} />
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 14, color: theme.colors.text }}>
+              {pdfImportTask.title}
+            </div>
+            <div style={{ fontSize: 13, color: theme.colors.textSecondary, marginTop: 2 }}>
+              {pdfImportTask.message} — you can navigate away, this will continue in the background.
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* STATUS + RESULT */}
-      {status && (
+      {status && !pdfImportRunning && (
         <p style={styles.status}>{status}</p>
       )}
 

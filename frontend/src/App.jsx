@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Routes, Route, Navigate, useNavigate } from "react-router-dom";
-import { setToken } from "./api.js";
+import { setToken, setRefreshToken, api } from "./api.js";
 import LoginPage from "./pages/LoginPage.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
 import StudentsPage from "./pages/StudentsPage.jsx";
@@ -15,6 +15,7 @@ import SubmissionReviewPage from "./pages/SubmissionReviewPage";
 import BlockGamePage from "./pages/BlockGamePage.jsx";
 import ClassroomSelectionPage from "./pages/ClassroomSelectionPage.jsx";
 import { ClassroomProvider, useClassroom } from "./context/ClassroomContext.jsx";
+import { TaskProvider } from "./context/TaskContext.jsx";
 
 // 1. Ensure a classroom is selected; otherwise redirect
 function RequireClassroom({ children }) {
@@ -50,14 +51,15 @@ function App() {
   const [authed, setAuthed] = useState(() => !!localStorage.getItem("token"));
   const navigate = useNavigate();
 
-  function handleLoginSuccess(token) {
+  function handleLoginSuccess(token, refreshToken) {
     setToken(token);
+    setRefreshToken(refreshToken);
     setAuthed(true);
     navigate("/classrooms");
   }
 
   function handleLogout() {
-    setToken(null);
+    api.logout().catch(() => { }); // Best-effort server-side revocation
     setAuthed(false);
     navigate("/");
   }
@@ -67,25 +69,27 @@ function App() {
   }
 
   return (
-    <ClassroomProvider>
-      <Routes>
-        {/* Selection Screen */}
-        <Route
-          path="/classrooms"
-          element={<ClassroomSelectionPage onLogout={handleLogout} />}
-        />
+    <TaskProvider>
+      <ClassroomProvider>
+        <Routes>
+          {/* Selection Screen */}
+          <Route
+            path="/classrooms"
+            element={<ClassroomSelectionPage onLogout={handleLogout} />}
+          />
 
-        {/* All other routes protected by Classroom Check */}
-        <Route
-          path="/*"
-          element={
-            <RequireClassroom>
-              <MainApp onLogout={handleLogout} />
-            </RequireClassroom>
-          }
-        />
-      </Routes>
-    </ClassroomProvider>
+          {/* All other routes protected by Classroom Check */}
+          <Route
+            path="/*"
+            element={
+              <RequireClassroom>
+                <MainApp onLogout={handleLogout} />
+              </RequireClassroom>
+            }
+          />
+        </Routes>
+      </ClassroomProvider>
+    </TaskProvider>
   );
 }
 

@@ -10,6 +10,7 @@ import houseIcon from "../assets/nav/house.svg";
 import studentsIcon from "../assets/nav/students.svg";
 import assessmentIcon from "../assets/nav/assessment.svg";
 import logoImg from "../assets/nav/logo.png";
+import NotificationBell from "./NotificationBell.jsx";
 
 // Calendar events are stored locally for now (fast + no backend work needed).
 const CAL_STORAGE_KEY = "momo_calendar_events_v1";
@@ -360,6 +361,8 @@ export default function Layout({ children, onLogout }) {
         >
           📅
         </button>
+
+        <NotificationBell />
 
         <div style={styles.profile} title="Profile">
           {initials("User")}

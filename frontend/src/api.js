@@ -7,7 +7,10 @@ const BASE =
     ? "http://localhost:4000"
     : "/api";
 
+// ── Token Management ───────────────────────────────────────────────────
+
 let token = localStorage.getItem("token") || null;
+let refreshToken = localStorage.getItem("refreshToken") || null;
 
 export function setToken(t) {
   token = t;
@@ -15,13 +18,100 @@ export function setToken(t) {
   else localStorage.removeItem("token");
 }
 
+export function setRefreshToken(t) {
+  refreshToken = t;
+  if (t) localStorage.setItem("refreshToken", t);
+  else localStorage.removeItem("refreshToken");
+}
+
 export function getToken() {
   return token;
+}
+
+export function getRefreshToken() {
+  return refreshToken;
 }
 
 function authHeaders() {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
+
+// ── Axios Interceptor: Auto-refresh expired access tokens ──────────────
+
+let isRefreshing = false;
+let refreshQueue = []; // Queued requests waiting for token refresh
+
+axios.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const originalRequest = error.config;
+
+    // Only intercept 401 errors (not on auth routes themselves)
+    if (
+      error.response?.status === 401 &&
+      !originalRequest._retry &&
+      refreshToken &&
+      !originalRequest.url?.includes("/auth/login") &&
+      !originalRequest.url?.includes("/auth/refresh") &&
+      !originalRequest.url?.includes("/auth/signup")
+    ) {
+      originalRequest._retry = true;
+
+      // If already refreshing, queue the request
+      if (isRefreshing) {
+        return new Promise((resolve, reject) => {
+          refreshQueue.push({
+            resolve: (newToken) => {
+              originalRequest.headers.Authorization = `Bearer ${newToken}`;
+              resolve(axios(originalRequest));
+            },
+            reject,
+          });
+        });
+      }
+
+      isRefreshing = true;
+
+      try {
+        const res = await axios.post(`${BASE}/auth/refresh`, {
+          refreshToken,
+        });
+
+        const { token: newAccessToken, refreshToken: newRefreshToken } = res.data;
+
+        setToken(newAccessToken);
+        setRefreshToken(newRefreshToken);
+
+        // Retry the original request with the new token
+        originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+
+        // Process queued requests
+        refreshQueue.forEach((q) => q.resolve(newAccessToken));
+        refreshQueue = [];
+
+        return axios(originalRequest);
+      } catch (refreshError) {
+        // Refresh failed — clear tokens and redirect to login
+        setToken(null);
+        setRefreshToken(null);
+
+        refreshQueue.forEach((q) => q.reject(refreshError));
+        refreshQueue = [];
+
+        // Redirect to login page
+        window.location.href = "/";
+
+        return Promise.reject(refreshError);
+      } finally {
+        isRefreshing = false;
+      }
+    }
+
+    return Promise.reject(error);
+  }
+);
+
+// ── API Methods ────────────────────────────────────────────────────────
 
 export const api = {
   // AUTH
@@ -31,6 +121,13 @@ export const api = {
 
   signup(email, password, name) {
     return axios.post(`${BASE}/auth/signup`, { email, password, name });
+  },
+
+  logout() {
+    const rt = refreshToken;
+    setToken(null);
+    setRefreshToken(null);
+    return axios.post(`${BASE}/auth/logout`, { refreshToken: rt });
   },
 
   // CLASSROOMS
@@ -318,4 +415,3 @@ export const api = {
 };
 
 export default api;
-

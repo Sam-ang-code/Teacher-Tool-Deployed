@@ -2,11 +2,13 @@
 import React, { useState, useEffect } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import api from "../api.js";
+import { useTask } from "../context/TaskContext.jsx";
 import { theme, btnStyle } from "../theme";
 
 export default function BatchMarkingPage() {
     const { assessmentId } = useParams();
     const navigate = useNavigate();
+    const { tasks, addTask, completeTask, failTask } = useTask();
 
     const [assessment, setAssessment] = useState(null);
     const [students, setStudents] = useState([]);
@@ -17,6 +19,17 @@ export default function BatchMarkingPage() {
 
     const [reviewMode, setReviewMode] = useState(false);
 
+    // Check for running background tasks for this assessment
+    const batchUploadRunning = tasks.some(
+        (t) => t.type === "batch-mark" && t.status === "running" && t.meta?.assessmentId === assessmentId
+    );
+    const batchGradeRunning = tasks.some(
+        (t) => t.type === "batch-grade" && t.status === "running" && t.meta?.assessmentId === assessmentId
+    );
+    const batchGradeTask = tasks.find(
+        (t) => t.type === "batch-grade" && t.status === "running" && t.meta?.assessmentId === assessmentId
+    );
+
     useEffect(() => {
         (async () => {
             try {
@@ -25,8 +38,8 @@ export default function BatchMarkingPage() {
 
                 // Fetch students for manual assignment
                 if (data.classroomId) {
-                    const studentData = await api.getClassroomStudents(data.classroomId);
-                    setStudents(studentData);
+                    const studentData = await api.getStudents({ classroomId: data.classroomId });
+                    setStudents(studentData.data || studentData);
                 }
             } catch (e) {
                 console.error("Failed to load setup data", e);
@@ -42,6 +55,18 @@ export default function BatchMarkingPage() {
 
     const startBatchProcess = async () => {
         if (files.length === 0) return;
+        if (batchUploadRunning) {
+            setStatus("A batch process is already running. Please wait.");
+            return;
+        }
+
+        const taskId = addTask({
+            type: "batch-mark",
+            title: `Batch scan: ${assessment?.title || "Assessment"}`,
+            message: `Uploading ${files.length} papers and identifying students...`,
+            meta: { assessmentId },
+        });
+
         setProcessing(true);
         setStatus("Uploading and identifying students...");
         try {
@@ -54,9 +79,15 @@ export default function BatchMarkingPage() {
             setResults(enriched);
             setReviewMode(true);
             setStatus("Identification complete. Please review the results below.");
+            completeTask(taskId, {
+                result: enriched,
+                message: `Identified ${enriched.filter(r => r.selectedStudentId).length}/${enriched.length} students`,
+            });
         } catch (e) {
             console.error(e);
-            setStatus("Batch processing failed. Check console.");
+            const errorMsg = e.response?.data?.error || "Batch processing failed.";
+            setStatus(errorMsg);
+            failTask(taskId, { error: errorMsg, message: errorMsg });
         } finally {
             setProcessing(false);
         }
@@ -69,6 +100,18 @@ export default function BatchMarkingPage() {
     };
 
     const handleFinalize = async () => {
+        if (batchGradeRunning) {
+            setStatus("Grading is already in progress. Please wait.");
+            return;
+        }
+
+        const taskId = addTask({
+            type: "batch-grade",
+            title: `Grading: ${assessment?.title || "Assessment"}`,
+            message: "Grading submissions in parallel...",
+            meta: { assessmentId },
+        });
+
         setProcessing(true);
         setStatus("Grading submissions in parallel...");
         try {
@@ -86,6 +129,7 @@ export default function BatchMarkingPage() {
             if (submissions.length === 0) {
                 setStatus("No valid submissions to grade.");
                 setProcessing(false);
+                failTask(taskId, { error: "No submissions", message: "No valid submissions to grade." });
                 return;
             }
 
@@ -93,11 +137,18 @@ export default function BatchMarkingPage() {
             const response = await api.batchFinalizeGrading(assessmentId, submissions);
             const { summary } = response.data;
 
-            setStatus(`Successfully graded ${summary.success} submissions!${summary.errors > 0 ? ` (${summary.errors} errors)` : ""}`);
+            const successMsg = `Graded ${summary.success} submissions${summary.errors > 0 ? ` (${summary.errors} errors)` : ""}`;
+            setStatus(successMsg);
+            completeTask(taskId, {
+                result: summary,
+                message: successMsg,
+            });
             setTimeout(() => navigate(`/assessments/${assessmentId}`), 2000);
         } catch (e) {
             console.error(e);
-            setStatus("Failed to grade submissions. Check console for details.");
+            const errorMsg = e.response?.data?.error || "Failed to grade submissions.";
+            setStatus(errorMsg);
+            failTask(taskId, { error: errorMsg, message: errorMsg });
         } finally {
             setProcessing(false);
         }
@@ -109,6 +160,32 @@ export default function BatchMarkingPage() {
         <div style={{ maxWidth: 800, margin: "0 auto", padding: 20 }}>
             <Link to={`/assessments/${assessmentId}`} style={{ color: theme.colors.primary, textDecoration: "none" }}>← Back to Assessment</Link>
             <h2 style={{ marginTop: 12, color: theme.colors.text }}>Batch Mark: {assessment.title}</h2>
+
+            {/* Background task progress indicator */}
+            {(batchUploadRunning || batchGradeRunning) && (
+                <div style={{
+                    marginBottom: 16,
+                    padding: 14,
+                    borderRadius: 10,
+                    background: theme.colors.muted,
+                    border: `1px solid ${theme.colors.border}`,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 12,
+                }}>
+                    <div style={{
+                        width: 18, height: 18,
+                        border: `3px solid ${theme.colors.border}`,
+                        borderTopColor: theme.colors.primary,
+                        borderRadius: 999,
+                        animation: "bellSpin 0.8s linear infinite",
+                    }} />
+                    <div style={{ fontSize: 13, color: theme.colors.textSecondary }}>
+                        {batchGradeTask?.message || "Processing in background..."}
+                        {" — "}you can navigate away, this will continue.
+                    </div>
+                </div>
+            )}
 
             {!reviewMode ? (
                 <div style={{ padding: 24, border: `1px solid ${theme.colors.border}`, borderRadius: 16, background: theme.colors.surface, boxShadow: "0 4px 12px rgba(0,0,0,0.05)" }}>
@@ -136,9 +213,9 @@ export default function BatchMarkingPage() {
                     <button
                         style={{ ...btnStyle("primary"), width: "100%", padding: "12px" }}
                         onClick={startBatchProcess}
-                        disabled={processing || files.length === 0}
+                        disabled={processing || files.length === 0 || batchUploadRunning}
                     >
-                        {processing ? "Processing Papers..." : "Start AI Recognition"}
+                        {batchUploadRunning ? "Processing in background..." : processing ? "Processing Papers..." : "Start AI Recognition"}
                     </button>
                 </div>
             ) : (
@@ -148,9 +225,9 @@ export default function BatchMarkingPage() {
                         <button
                             style={btnStyle("primary")}
                             onClick={handleFinalize}
-                            disabled={processing}
+                            disabled={processing || batchGradeRunning}
                         >
-                            {processing ? "Saving..." : "Finalize & Grade All"}
+                            {batchGradeRunning ? "Grading in background..." : processing ? "Saving..." : "Finalize & Grade All"}
                         </button>
                     </div>
 
@@ -212,7 +289,7 @@ export default function BatchMarkingPage() {
                 </div>
             )}
 
-            {status && !reviewMode && (
+            {status && !reviewMode && !batchUploadRunning && (
                 <div style={{ marginTop: 20, padding: 12, borderRadius: 8, background: theme.colors.bg, textAlign: "center", color: theme.colors.primary, fontWeight: 500 }}>
                     {status}
                 </div>
