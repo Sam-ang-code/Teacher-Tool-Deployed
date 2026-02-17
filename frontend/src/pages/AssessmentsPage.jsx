@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api from "../api.js";
 import { useClassroom } from "../context/ClassroomContext";
+import { useTask } from "../context/TaskContext";
 import { theme, btnStyle } from "../theme";
 
 const styles = {
@@ -139,6 +140,15 @@ export default function AssessmentsPage() {
   const [createdAssessment, setCreatedAssessment] = useState(null);
 
   const { selectedClassroom } = useClassroom();
+  const { tasks, addTask, completeTask, failTask } = useTask();
+
+  // Check if a PDF import is already running (survives navigation)
+  const pdfImportRunning = tasks.some(
+    (t) => t.type === "pdf-import" && t.status === "running"
+  );
+  const pdfImportTask = tasks.find(
+    (t) => t.type === "pdf-import" && t.status === "running"
+  );
 
   // Terms for dropdown
   const [terms, setTerms] = useState([]);
@@ -574,8 +584,23 @@ export default function AssessmentsPage() {
       return;
     }
 
+    // Prevent duplicate import
+    if (pdfImportRunning) {
+      setStatus("A PDF import is already in progress. Check the 🔔 bell for status.");
+      return;
+    }
+
+    // Create background task
+    const taskTitle = title.trim() || paperFile.name || "PDF Import";
+    const taskId = addTask({
+      type: "pdf-import",
+      title: `Importing: ${taskTitle}`,
+      message: "Uploading PDFs and asking AI to build assessment...",
+      meta: { assessmentTitle: taskTitle },
+    });
+
     setLoading(true);
-    setStatus("Uploading PDFs and asking AI to build assessment...");
+    setStatus("Uploading... check the 🔔 bell for progress. You can navigate away safely.");
     try {
       const res = await api.importAssessmentFromPdf({
         paperFile,
@@ -590,9 +615,23 @@ export default function AssessmentsPage() {
       setCreatedAssessment(res);
       setStatus("Assessment imported successfully.");
       await refreshList();
+
+      // Complete the background task with navigation link
+      const assessmentId = res?._id || res?.data?._id;
+      const questionCount = res?.questions?.length || res?.data?.questions?.length || 0;
+      completeTask(taskId, {
+        result: res,
+        message: `✓ Created "${taskTitle}" with ${questionCount} questions`,
+        navigateTo: assessmentId ? `/assessments/${assessmentId}` : "/assessments",
+      });
     } catch (e) {
       console.error(e);
-      setStatus("Failed to import PDFs. Check console / backend logs.");
+      const errorMsg = e.response?.data?.error || "Failed to import PDFs. Check console / backend logs.";
+      setStatus(errorMsg);
+      failTask(taskId, {
+        error: errorMsg,
+        message: errorMsg,
+      });
     } finally {
       setLoading(false);
     }
@@ -897,10 +936,19 @@ export default function AssessmentsPage() {
                 </div>
               </div>
 
-              <div style={{ display: "flex", gap: 10, marginTop: 20 }}>
-                <button style={btnStyle("primary")} onClick={uploadPdf} disabled={loading}>
-                  {loading ? "Importing..." : "Process with AI & Import"}
+              <div style={{ display: "flex", gap: 10, marginTop: 20, alignItems: "center" }}>
+                <button style={{ ...btnStyle("primary"), opacity: (loading || pdfImportRunning) ? 0.6 : 1 }} onClick={uploadPdf} disabled={loading || pdfImportRunning}>
+                  {pdfImportRunning
+                    ? "⏳ Import in progress — check 🔔"
+                    : loading
+                      ? "Importing..."
+                      : "Process with AI & Import"}
                 </button>
+                {pdfImportRunning && pdfImportTask && (
+                  <span style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+                    {pdfImportTask.message}
+                  </span>
+                )}
               </div>
             </div>
           ) : (
