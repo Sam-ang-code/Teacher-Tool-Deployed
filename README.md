@@ -218,18 +218,10 @@ complete development timeline.
 
 ## Acknowledgements
 
-Special thanks to the team behind Eddy.
-
-### Founder
+Special thanks to
 
 - Veer Virk
-
-### Outreach & Partnerships
-
 - George Han
-
-### Software Development
-
 - Tayat Angkasuwapala
 
 Thanks also to everyone who contributed feedback, testing,
