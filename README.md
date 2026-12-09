@@ -36,3 +36,10 @@ The project experiments with GPT-5 and smaller AI models to evaluate:
 - **AI:** OpenAI API, GPT-5 and smaller models
 - **PDF Processing:** Python, PyMuPDF, Tesseract OCR
 - **Containerisation:** Docker
+
+## Acknowledgements
+Special thanks to the team behind Eddy:
+
+- **Veer Virk** – Founder
+- **George Han** – Outreach & Partnerships
+- **Tayat Angkasuwapala** – Software Developer
